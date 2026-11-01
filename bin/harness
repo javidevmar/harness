@@ -1,0 +1,420 @@
+#!/usr/bin/env python3
+"""Install, link, sync or diagnose the portable SDD harness.
+
+Usage:
+    harness init [TARGET] [--name NAME] [--description TEXT]
+                 [--mode link|vendor] [--with data-model,data-sources]
+                 [--force]
+    harness sync [TARGET]
+    harness doctor [TARGET] [--run-checks] [--strict]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+
+HARNESS_VERSION = "1.0.0"
+ROOT = Path(__file__).resolve().parent.parent
+TEMPLATES = ROOT / "templates"
+
+PROJECT_TEMPLATES = [
+    ("project-AGENTS.md", "AGENTS.md"),
+    ("feature_list.json", "feature_list.json"),
+    ("harness.config.json", "harness.config.json"),
+    ("opencode.json", "opencode.json"),
+    ("agents/architecture.md", ".agents/architecture.md"),
+    ("agents/conventions.md", ".agents/conventions.md"),
+    ("agents/style.md", ".agents/style.md"),
+    ("agents/environment.md", ".agents/environment.md"),
+    ("agents/status.md", ".agents/status.md"),
+    ("progress/current.md", "progress/current.md"),
+    ("progress/history.md", "progress/history.md"),
+]
+
+SHARED = [
+    "CHECKPOINTS.md",
+    "init.sh",
+    ".agents/specs.md",
+    ".agents/skills/README.md",
+    ".opencode/agents/leader.md",
+    ".opencode/agents/spec-author.md",
+    ".opencode/agents/implementer.md",
+    ".opencode/agents/reviewer.md",
+    ".opencode/commands/next-feature.md",
+    ".opencode/commands/close-session.md",
+]
+
+OPTIONAL = {
+    "data-model": "data-model.md",
+    "data-sources": "data-sources.md",
+}
+
+
+def render(text: str, name: str, description: str, json_mode: bool) -> str:
+    if json_mode:
+        name_value = json.dumps(name)[1:-1]
+        description_value = json.dumps(description)[1:-1]
+    else:
+        name_value = name
+        description_value = description
+    return (
+        text.replace("{{PROJECT_NAME}}", name_value)
+        .replace("{{PROJECT_DESCRIPTION}}", description_value)
+        .replace("{{HARNESS_VERSION}}", HARNESS_VERSION)
+        .replace("{{DATE}}", date.today().isoformat())
+    )
+
+
+def rel(target: Path) -> str:
+    try:
+        return str(target.relative_to(Path.cwd()))
+    except ValueError:
+        return str(target)
+
+
+def write_project_template(
+    src: Path,
+    dst: Path,
+    name: str,
+    description: str,
+    force: bool,
+) -> None:
+    if dst.exists() or dst.is_symlink():
+        if not force:
+            print(f"[skip]   {rel(dst)} (exists; use --force to overwrite)")
+            return
+        if dst.is_dir() and not dst.is_symlink():
+            raise SystemExit(f"refusing to replace directory with file: {dst}")
+        dst.unlink()
+    if not src.is_file():
+        raise SystemExit(f"missing template: {src}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    text = render(src.read_text(encoding="utf-8"), name, description, dst.suffix == ".json")
+    if dst.suffix == ".json":
+        try:
+            json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise SystemExit(f"rendered invalid JSON for {dst}: {exc}") from exc
+    dst.write_text(text, encoding="utf-8")
+    print(f"[create] {rel(dst)}")
+
+
+def copy_file(src: Path, dst: Path, force: bool) -> None:
+    if not src.is_file():
+        raise SystemExit(f"missing shared file: {src}")
+    if dst.is_symlink():
+        # Shared symlinks are always refreshed into real copies. Only real
+        # project files need --force.
+        dst.unlink()
+    elif dst.exists():
+        if not force:
+            print(f"[skip]   {rel(dst)} (exists; use sync to refresh)")
+            return
+        if dst.is_dir():
+            raise SystemExit(f"refusing to replace directory with file: {dst}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+    print(f"[copy]   {rel(dst)}")
+
+
+def copy_tree(src: Path, dst: Path, force: bool) -> None:
+    if not src.is_dir():
+        raise SystemExit(f"missing template directory: {src}")
+    for path in sorted(src.rglob("*")):
+        if path.is_file():
+            copy_file(path, dst / path.relative_to(src), force)
+
+
+def make_symlink(src: Path, dst: Path, force: bool) -> None:
+    src = src.resolve()
+    want = os.path.relpath(src, start=dst.parent)
+    if dst.is_symlink():
+        current = os.readlink(dst)
+        if current == want:
+            return
+        # Shared symlinks are always refreshed: a cloned target may point at an
+        # old harness location. Only real files need --force.
+        dst.unlink()
+    elif dst.exists():
+        if not force:
+            print(f"[skip]   {rel(dst)} (exists; use --force / sync)")
+            return
+        if dst.is_dir():
+            raise SystemExit(f"refusing to replace directory: {dst}")
+        dst.unlink()
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.symlink_to(want)
+    print(f"[link]   {rel(dst)} -> {want}")
+
+
+def ensure_harness_symlink(target: Path) -> None:
+    link = target / ".harness"
+    want = os.path.relpath(ROOT, start=target)
+    if link.is_symlink():
+        current = os.readlink(link)
+        if current == want:
+            return
+        link.unlink()
+    elif link.exists():
+        raise SystemExit(
+            f"{link} already exists as a real directory. "
+            "Use --mode vendor or remove it manually."
+        )
+    link.symlink_to(want)
+    print(f"[link]   .harness -> {want}")
+
+
+def ensure_gitignore(target: Path, mode: str) -> None:
+    path = target / ".gitignore"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    normalized = {line.strip() for line in lines}
+    if mode == "link":
+        if ".harness/" not in normalized:
+            with path.open("a", encoding="utf-8") as handle:
+                if lines and lines[-1].strip():
+                    handle.write("\n")
+                handle.write("# Shared SDD harness (recreate with `harness init .`)\n")
+                handle.write(".harness/\n")
+            print("[write]  .gitignore (.harness/)")
+    elif mode == "vendor" and ".harness/" in normalized:
+        print(
+            "[warn]   .gitignore still ignores .harness/; "
+            "remove it to commit the vendored harness"
+        )
+
+
+def write_vendor_marker(target: Path) -> None:
+    directory = target / ".harness"
+    directory.mkdir(parents=True, exist_ok=True)
+    marker = {
+        "mode": "vendor",
+        "harness_version": HARNESS_VERSION,
+        "updated": date.today().isoformat(),
+    }
+    (directory / "VENDOR").write_text(
+        json.dumps(marker, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def prepare_vendor_harness_dir(target: Path, force: bool) -> None:
+    directory = target / ".harness"
+    if directory.is_symlink():
+        if not force:
+            raise SystemExit(
+                f"{directory} is a link to the harness source. "
+                "Use --force to convert to vendor mode, or keep --mode link."
+            )
+        directory.unlink()
+    elif directory.exists() and not directory.is_dir():
+        raise SystemExit(f"{directory} exists and is not a directory")
+
+
+def install_shared(target: Path, mode: str, force_shared: bool) -> None:
+    if mode == "link":
+        ensure_harness_symlink(target)
+        for relative in SHARED:
+            src = ROOT / relative
+            if not src.exists():
+                raise SystemExit(f"missing shared file: {src}")
+            make_symlink(src, target / relative, force_shared)
+        return
+
+    prepare_vendor_harness_dir(target, force_shared)
+    for relative in SHARED:
+        copy_file(ROOT / relative, target / relative, force_shared)
+    copy_file(ROOT / "bin" / "validate.py", target / ".harness" / "bin" / "validate.py", force_shared)
+    copy_tree(ROOT / "schema", target / ".harness" / "schema", force_shared)
+    write_vendor_marker(target)
+
+
+def install(
+    target: Path,
+    mode: str,
+    name: str,
+    description: str,
+    force_project: bool,
+    force_shared: bool,
+    with_optional: list[str],
+) -> None:
+    target.mkdir(parents=True, exist_ok=True)
+    print(f"Installing harness in {target} ({mode} mode)")
+
+    for src_relative, dst_relative in PROJECT_TEMPLATES:
+        write_project_template(
+            TEMPLATES / src_relative,
+            target / dst_relative,
+            name,
+            description,
+            force_project,
+        )
+
+    copy_tree(ROOT / "specs" / "_template", target / "specs" / "_template", force_project)
+
+    for item in with_optional:
+        filename = OPTIONAL.get(item)
+        if filename is None:
+            raise SystemExit(
+                f"unknown optional doc '{item}' (choose from: {', '.join(OPTIONAL)})"
+            )
+        write_project_template(
+            TEMPLATES / "optional" / filename,
+            target / ".agents" / filename,
+            name,
+            description,
+            force_project,
+        )
+
+    install_shared(target, mode, force_shared)
+    ensure_gitignore(target, mode)
+
+    init_path = target / "init.sh"
+    if init_path.exists():
+        init_path.chmod(init_path.stat().st_mode | 0o111)
+
+
+def parse_with(values: list[str]) -> list[str]:
+    result: list[str] = []
+    for value in values:
+        for part in value.split(","):
+            part = part.strip()
+            if part:
+                result.append(part)
+    return result
+
+
+def detect_mode(target: Path) -> str | None:
+    if target == ROOT:
+        return "self"
+    harness_dir = target / ".harness"
+    if harness_dir.is_symlink():
+        return "link"
+    if (harness_dir / "VENDOR").is_file():
+        return "vendor"
+    return None
+
+
+def read_config(target: Path) -> dict:
+    path = target / "harness.config.json"
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    target = Path(args.target).expanduser().resolve()
+    if target == ROOT:
+        print("This is the harness source repository (self-hosted).")
+        print("Shared assets are already in place. Run ./init.sh to verify.")
+        return 0
+    if target.exists() and not target.is_dir():
+        raise SystemExit(f"target is not a directory: {target}")
+    name = args.name or target.name
+    description = args.description or "TODO: describe this project."
+    install(
+        target,
+        args.mode,
+        name,
+        description,
+        force_project=args.force,
+        force_shared=args.force,
+        with_optional=parse_with(args.with_),
+    )
+    print("\nNext:")
+    print("  1. Fill AGENTS.md (golden rule), .agents/*.md and harness.config.json checks.")
+    print("  2. Run ./init.sh.")
+    print("  3. In OpenCode, use /next-feature to start the next pending feature.")
+    return 0
+
+
+def cmd_sync(args: argparse.Namespace) -> int:
+    target = Path(args.target).expanduser().resolve()
+    mode = detect_mode(target)
+    if mode is None:
+        raise SystemExit(f"not a harness target: {target}")
+    if mode == "self":
+        print("This is the harness source repository; nothing to sync.")
+        return 0
+    config = read_config(target)
+    name = config.get("project") or target.name
+    description = config.get("description") or "TODO: describe this project."
+    install(
+        target,
+        mode,
+        name,
+        description,
+        force_project=False,
+        force_shared=True,
+        with_optional=[],
+    )
+    print("\nShared assets refreshed. Project-owned files were not overwritten.")
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    target = Path(args.target).expanduser().resolve()
+    if target == ROOT:
+        validator = ROOT / "bin" / "validate.py"
+    else:
+        validator = target / ".harness" / "bin" / "validate.py"
+    if not validator.is_file():
+        raise SystemExit(
+            f"validator not found: {validator}. Run harness init/sync first."
+        )
+    command = [sys.executable, str(validator), str(target)]
+    if args.run_checks:
+        command.append("--run-checks")
+    if args.strict:
+        command.append("--strict")
+    return subprocess.run(command).returncode
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog="harness",
+        description="Install, link, sync or diagnose the portable SDD harness.",
+    )
+    parser.add_argument("--version", action="version", version=f"harness {HARNESS_VERSION}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    init = sub.add_parser("init", help="install the harness in a target repository")
+    init.add_argument("target", nargs="?", default=".")
+    init.add_argument("--name", help="project name (defaults to the target folder)")
+    init.add_argument("--description", help="one-line project description")
+    init.add_argument("--mode", choices=["link", "vendor"], default="link")
+    init.add_argument(
+        "--with",
+        dest="with_",
+        action="append",
+        default=[],
+        help="optional docs to copy: data-model,data-sources",
+    )
+    init.add_argument("--force", action="store_true", help="overwrite project files")
+    init.set_defaults(func=cmd_init)
+
+    sync = sub.add_parser("sync", help="refresh shared assets in a target")
+    sync.add_argument("target", nargs="?", default=".")
+    sync.set_defaults(func=cmd_sync)
+
+    doctor = sub.add_parser("doctor", help="validate a target installation")
+    doctor.add_argument("target", nargs="?", default=".")
+    doctor.add_argument("--run-checks", action="store_true")
+    doctor.add_argument("--strict", action="store_true")
+    doctor.set_defaults(func=cmd_doctor)
+
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

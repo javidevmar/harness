@@ -1,0 +1,29 @@
+{
+  "$schema": "./.harness/schema/harness.config.schema.json",
+  "project": "{{PROJECT_NAME}}",
+  "description": "{{PROJECT_DESCRIPTION}}",
+  "harness_version": 1,
+  "language": "en",
+  "paths": {
+    "feature_list": "feature_list.json",
+    "specs": "specs",
+    "progress": "progress",
+    "agents": ".agents"
+  },
+  "setup": [],
+  "checks": [],
+  "git": {
+    "require_user_approval": true,
+    "protected_branches": ["main"],
+    "commit_style": "conventional"
+  },
+  "agents": {
+    "max_features_in_progress": 1,
+    "protected_paths": []
+  },
+  "sdd": {
+    "default": true,
+    "require_human_spec_approval": true,
+    "require_human_commit_approval": true
+  }
+}
