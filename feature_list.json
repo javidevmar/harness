@@ -1,0 +1,55 @@
+{
+  "$schema": "./schema/feature_list.schema.json",
+  "project": "harness",
+  "description": "Portable, project-agnostic SDD harness: constitution, agents, feature queue, EARS specs, bitacora, checkpoints and executable verification.",
+  "notes": "Features 1-3 are the harness bootstrap; they predate the harness itself and are sdd:false. New features use SDD.",
+  "rules": {
+    "one_feature_at_a_time": true,
+    "require_tests_to_close": true,
+    "require_approved_spec_to_implement": true,
+    "valid_status": ["pending", "spec_ready", "in_progress", "done", "blocked"],
+    "sdd_required_when": "feature has \"sdd\": true (or omits it and harness.config.json sdd.default is true)"
+  },
+  "features": [
+    {
+      "id": 1,
+      "name": "harness_core",
+      "title": "Portable SDD harness core",
+      "description": "Constitution, feature queue, specs, bitacora, checkpoints and executable verification.",
+      "acceptance": [
+        "AGENTS.md, CHECKPOINTS.md, feature_list.json, init.sh, .agents/specs.md and progress files exist",
+        "The four OpenCode agents and the two commands exist",
+        "init.sh validates the harness and exits 0"
+      ],
+      "sdd": false,
+      "status": "done"
+    },
+    {
+      "id": 2,
+      "name": "harness_installer",
+      "title": "Link/vendor installer for target repositories",
+      "description": "bin/harness initializes a target repo in link or vendor mode, renders project docs and keeps shared assets in sync.",
+      "acceptance": [
+        "harness init creates project-local state from templates",
+        "link mode symlinks shared assets through .harness/",
+        "vendor mode copies shared assets and .harness/bin/validate.py",
+        "harness sync refreshes an existing installation"
+      ],
+      "sdd": false,
+      "status": "done"
+    },
+    {
+      "id": 3,
+      "name": "harness_selftest",
+      "title": "Self-test and schema validation",
+      "description": "bin/selftest.py installs the harness in temporary link and vendor targets and asserts the validator catches broken SDD state.",
+      "acceptance": [
+        "selftest creates a vendor target and passes validation",
+        "selftest rejects an sdd feature without spec and accepts it with a spec",
+        "selftest runs the generated init.sh in both modes"
+      ],
+      "sdd": false,
+      "status": "done"
+    }
+  ]
+}
