@@ -22,6 +22,9 @@
     "language": {
       "type": "string"
     },
+    "feature_queue": {
+      "type": "boolean"
+    },
     "paths": {
       "type": "object",
       "properties": {

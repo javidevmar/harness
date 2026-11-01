@@ -21,8 +21,9 @@ facts.
   name (`<NNN>_<name>`).
 - Spec folder: three-digit zero-padded id + underscore + feature name
   (`006_polls_fetch`).
-- Progress artifacts: `progress/impl_<name>.md`, `progress/review_<name>.md`,
-  `progress/spec_<name>.md`.
+- Target progress artifacts: `progress/impl_<name>.md`,
+  `progress/review_<name>.md`, `progress/spec_<name>.md`,
+  `progress/tests_<name>.md`.
 - Python: modules and functions `snake_case`, classes `PascalCase`, constants
   `UPPER_SNAKE_CASE`.
 - Shell: functions `snake_case`; environment variables `UPPER_SNAKE_CASE`.
@@ -62,6 +63,14 @@ facts.
 
 ## Testing
 
+- Only `test-generator` creates, edits or deletes tests, fixtures, snapshots,
+  test assets, assertions, expected outputs and `progress/tests_<name>.md`.
+  Implementer reads/runs them only, reproduces contract RED, makes minimum
+  production GREEN and verifies tests unchanged from generator SHA baselines.
+  Test corrections/new coverage return through leader to generator before resume;
+  see [test handoff](specs.md#test-generation-and-handoff).
+- Tailor generator allow/implementer deny frontmatter for custom test paths.
+  Conventional paths are not complete protection; shell is NOT sandboxed.
 - The harness has one runnable self-check: `python3 bin/selftest.py`. It runs
   offline and covers link mode, vendor mode and the SDD spec gate.
 - Non-trivial validator or installer logic gets an assertion in the self-test.
@@ -84,7 +93,8 @@ facts.
   or the verification commands updates the affected docs **in the same change**.
 - Do not leave a rule only in a chat message. If it matters, it lives in the
   constitution, the topic docs or a spec.
-- `progress/current.md` is written while working, not reconstructed at the end.
+- In target projects, `progress/current.md` is written while working, not
+  reconstructed at the end.
 
 ## Git
 
@@ -94,8 +104,10 @@ facts.
 - Commit only with explicit user approval. The working tree is the review
   artifact; the commit is the final step.
 - Never push without explicit user approval.
-- Branch per feature: `feature/<name>` from the main branch. In stacked work,
-  create the next branch from the previous feature branch.
+- Branch per feature: `feature/<name>`. Prefer updated `development`, otherwise
+  `main`/`master`; optional `initiative` epics use ascending feature ids.
+  Follow [branch preparation and PR policy](../.agents/specs.md#epics-and-stacked-prs)
+  before edits; stop on dirty/divergent/ambiguous state, never discard work.
 
 ## Harness maintenance
 

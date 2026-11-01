@@ -76,6 +76,11 @@ def read_json(path: Path) -> Any:
         raise ValueError(f"{path}: invalid JSON: {exc}") from exc
 
 
+def queue_enabled(config: dict[str, Any]) -> bool:
+    """Targets use a feature queue by default; the harness source repo opts out."""
+    return config.get("feature_queue", True) is not False
+
+
 def normalize_commands(items: Any) -> list[dict[str, Any]]:
     """Accept strings or {name, command, required, timeout} objects."""
     if not isinstance(items, list):
@@ -158,7 +163,6 @@ def check_required_files(root: Path, config: dict[str, Any], report: Report) -> 
         "harness.config.json",
         "init.sh",
         "opencode.json",
-        feature_list,
         f"{agents}/specs.md",
         f"{agents}/architecture.md",
         f"{agents}/conventions.md",
@@ -167,16 +171,19 @@ def check_required_files(root: Path, config: dict[str, Any], report: Report) -> 
         f"{agents}/status.md",
         ".opencode/agents/leader.md",
         ".opencode/agents/spec-author.md",
+        ".opencode/agents/test-generator.md",
         ".opencode/agents/implementer.md",
         ".opencode/agents/reviewer.md",
         ".opencode/commands/next-feature.md",
         ".opencode/commands/close-session.md",
-        f"{progress}/current.md",
-        f"{progress}/history.md",
         f"{specs}/_template/requirements.md",
         f"{specs}/_template/design.md",
         f"{specs}/_template/tasks.md",
     ]
+    if queue_enabled(config):
+        required.extend(
+            [feature_list, f"{progress}/current.md", f"{progress}/history.md"]
+        )
 
     missing = 0
     for relative in required:
@@ -240,6 +247,10 @@ def validate_config(
         report.fail("harness.config.json: 'sdd' must be an object")
     elif isinstance(sdd, dict) and not isinstance(sdd.get("default", True), bool):
         report.fail("harness.config.json: sdd.default must be a boolean")
+
+    feature_queue = config.get("feature_queue")
+    if feature_queue is not None and not isinstance(feature_queue, bool):
+        report.fail("harness.config.json: 'feature_queue' must be a boolean")
 
 
 def validate_opencode(root: Path, report: Report) -> None:
@@ -533,10 +544,13 @@ def main() -> int:
     validate_opencode(root, report)
 
     report.section("Feature queue")
-    validate_feature_list(root, config, report)
+    if queue_enabled(config):
+        validate_feature_list(root, config, report)
 
-    report.section("Bitácora")
-    validate_progress(root, config, report)
+        report.section("Bitácora")
+        validate_progress(root, config, report)
+    else:
+        report.ok("disabled (feature_queue: false)")
 
     if args.run_checks:
         report.section("Checks")

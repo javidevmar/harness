@@ -45,6 +45,7 @@ SHARED = [
     ".agents/skills/README.md",
     ".opencode/agents/leader.md",
     ".opencode/agents/spec-author.md",
+    ".opencode/agents/test-generator.md",
     ".opencode/agents/implementer.md",
     ".opencode/agents/reviewer.md",
     ".opencode/commands/next-feature.md",

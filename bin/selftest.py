@@ -6,11 +6,15 @@ Covers:
 - link install: .harness symlink, shared symlinks, init.sh, sync, doctor;
 - SDD gate: an sdd feature without a spec is rejected and accepted with one;
 - strict mode: a project with no checks cannot pass --strict.
+- epic workflow: installed policy, role/template parity and optional initiative.
+- test-generator: fifth-agent install, missing-file validation, sync and ownership.
 """
 
 from __future__ import annotations
 
+import fnmatch
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -104,6 +108,174 @@ def validate(target: Path) -> subprocess.CompletedProcess[str]:
     return run([sys.executable, str(VALIDATE), str(target)])
 
 
+def assert_epic_workflow(target: Path) -> None:
+    """Check shipped instructions offline, not GitHub behavior or Git execution."""
+    rules = {
+        ".agents/specs.md": (
+            "same `initiative`", "ascending feature `id`", "no parallel",
+            "review and user gates", "PR to merge", "git fetch <remote>",
+            "development", "main", "master", "remote default", "ambiguous",
+            "git merge --ff-only <remote>/<base>", "dirty", "divergent",
+            "never reset", "auto-stash", "actual PR state", "squash", "rebase",
+            "preserve local reviewed commits", "published work",
+            "previous unmerged feature branch", "retarget", "gh pr create --base",
+            "no aggregate epic PR", "explicit", "merge permission",
+        ),
+        ".opencode/agents/leader.md": (
+            "initiative", "ascending feature `id`", "no parallel",
+            "review and user gates", "PR to merge", "branch preparation",
+            "actual PR state", "retarget", "explicit",
+        ),
+        ".opencode/agents/spec-author.md": (
+            "initiative", "ascending feature `id`", "no parallel", "predecessor",
+        ),
+        ".opencode/agents/implementer.md": (
+            "feature/<name>", "branch preparation", "actual PR state", "stop",
+        ),
+        ".opencode/agents/reviewer.md": (
+            "branch preparation", "actual PR state", "retarget", "not yet authorized",
+        ),
+        "CHECKPOINTS.md": ("initiative", "ascending feature `id`", "actual PR state"),
+        "AGENTS.md": ("initiative", ".agents/specs.md#epics-and-stacked-prs"),
+        ".agents/conventions.md": (
+            "feature/<name>", "development", ".agents/specs.md#epics-and-stacked-prs",
+        ),
+        ".agents/style.md": (
+            "previous unmerged feature branch", "epic", "ordered", "verification",
+            "no aggregate epic PR", ".agents/specs.md#epics-and-stacked-prs",
+        ),
+    }
+    for relative, phrases in rules.items():
+        for root in (ROOT, target):
+            text = " ".join((root / relative).read_text(encoding="utf-8").lower().split())
+            for phrase in phrases:
+                assert phrase.lower() in text, f"{relative}: missing epic rule: {phrase}"
+    for relative in (".agents/specs.md", "CHECKPOINTS.md") + tuple(
+        f".opencode/agents/{role}.md"
+        for role in ("leader", "spec-author", "implementer", "reviewer")
+    ):
+        assert (target / relative).read_text() == (ROOT / relative).read_text(), relative
+    assert json.loads((target / "harness.config.json").read_text())["sdd"]["default"] is True
+    schema = json.loads((target / ".harness/schema/feature_list.schema.json").read_text())
+    feature = schema["properties"]["features"]["items"]
+    assert feature["properties"]["initiative"] == {"type": "string"}
+    assert "initiative" not in feature["required"], "epics must remain optional"
+
+
+def assert_test_generator_install(target: Path, mode: str) -> None:
+    """Exercise the installed validator and repair only a target file/link."""
+    relative = ".opencode/agents/test-generator.md"
+    assert_file(target, relative)
+    agent = target / relative
+    source = (ROOT / relative).read_bytes()
+    assert agent.read_bytes() == source, "test-generator must be a shared asset"
+    assert agent.is_symlink() == (mode == "link"), "wrong test-generator install mode"
+    assert re.search(r"^mode:\s*subagent\s*$", agent.read_text(), re.MULTILINE)
+    assert {path.stem for path in agent.parent.glob("*.md")} == {
+        "leader", "spec-author", "test-generator", "implementer", "reviewer",
+    }, "target must ship all five agents"
+    command = [sys.executable, str(target / ".harness/bin/validate.py"), str(target)]
+    must_run(command)
+    agent.unlink()  # Never unlink via .harness or resolve the target symlink first.
+    missing = must_fail(command)
+    assert f"missing required file: {relative}" in missing.stdout, missing.stdout
+    diagnostics, separator, summary = missing.stdout.partition("\nSummary\n")
+    assert diagnostics.count("[FAIL]") == 1, missing.stdout
+    assert separator and "harness not ready (1 failure(s)," in summary, missing.stdout
+    assert (ROOT / relative).read_bytes() == source, "source agent was modified"
+    must_run([sys.executable, str(HARNESS), "sync", str(target)])
+    assert agent.read_bytes() == source, "sync must restore the fifth agent"
+    assert agent.is_symlink() == (mode == "link"), "sync changed install mode"
+    must_run(command)
+    must_run([sys.executable, str(HARNESS), "doctor", str(target)])
+    assert json.loads((target / "harness.config.json").read_text())["sdd"]["default"] is True
+
+
+def assert_test_generator_workflow(target: Path) -> None:
+    """Small instruction checks, not a claim of shell sandbox enforcement."""
+    rules = {
+        ".agents/specs.md": ("THIS IS THE TESTS -> progress/tests_<name>.md", "N/A", "tests.md"),
+        ".opencode/agents/leader.md": ("THIS IS THE TESTS", "progress/tests_<name>.md"),
+        ".opencode/agents/test-generator.md": (
+            "THIS IS THE TESTS -> progress/tests_<name>.md", "R<n>", "acceptance", "RED",
+            "tests.md",
+        ),
+        ".opencode/agents/implementer.md": (
+            "progress/tests_<name>.md", "test-generator", "RED", "GREEN", "stop", "tests.md",
+        ),
+        ".opencode/agents/reviewer.md": ("test-generator", "unchanged", "RED", "GREEN", "tests.md"),
+        "AGENTS.md": ("test-generator", "THIS IS THE TESTS"),
+        "CHECKPOINTS.md": ("five agents", "test-generator", "RED", "tests.md"),
+        ".agents/conventions.md": ("test-generator",),
+        ".opencode/commands/next-feature.md": ("test-generator",),
+    }
+    for relative, phrases in rules.items():
+        for root in (ROOT, target):
+            text = " ".join((root / relative).read_text().lower().split())
+            for phrase in phrases:
+                assert phrase.lower() in text, f"{relative}: missing test rule: {phrase}"
+    process = (target / ".agents/specs.md").read_text().replace("`", "")
+    flow = r"\s*(?:→|->)\s*".join(
+        ("leader", "test-generator", "leader", "implementer", "reviewer")
+    )
+    assert re.search(flow, process), "missing canonical five-agent handoff flow"
+    readme = " ".join((ROOT / "README.md").read_text().lower().split())
+    for phrase in ("five agents", "test-generator", "frontmatter", "project-owned", "manual"):
+        assert phrase in readme, f"README.md: missing migration/tailoring rule: {phrase}"
+
+    # Existing frontmatter uses ordered action/resource/effect rules; no YAML dependency.
+    for role in ("test-generator", "implementer"):
+        text = (target / f".opencode/agents/{role}.md").read_text()
+        frontmatter = text.split("---", 2)[1]
+        edits = re.findall(
+            r'- action: edit\s+resource: "([^"]+)"\s+effect: (allow|deny)', frontmatter
+        )
+        paths = (
+            "tests/test_demo.py", "tests/fixtures/demo.json", "src/demo.test.ts",
+            "fixtures/demo.json", "__snapshots__/demo.snap", "bin/selftest.py",
+            "progress/tests_demo.md",
+        )
+        if role == "test-generator":
+            paths += ("src/production.py",)
+        for path in paths:
+            matches = [effect for pattern, effect in edits if fnmatch.fnmatchcase(path, pattern)]
+            expected = (
+                "allow" if role == "test-generator" and path != "src/production.py" else "deny"
+            )
+            assert matches and matches[-1] == expected, f"{role}: edit {path} must be {expected}"
+
+
+def assert_test_generator_blockers(target: Path) -> None:
+    """Amendment: generator stops with REQUIREMENTS_MISSING or GATE_OPEN markers."""
+    rules = {
+        ".opencode/agents/test-generator.md": (
+            "REQUIREMENTS_MISSING -> progress/tests_<name>.md",
+            "GATE_OPEN -> progress/tests_<name>.md",
+            "never invent", "bypass", "which gate",
+        ),
+        ".opencode/agents/leader.md": (
+            "REQUIREMENTS_MISSING -> progress/tests_<name>.md",
+            "GATE_OPEN -> progress/tests_<name>.md",
+            "clarification path", "gates to close", "partial",
+        ),
+        ".agents/specs.md": (
+            "REQUIREMENTS_MISSING -> progress/tests_<name>.md",
+            "GATE_OPEN -> progress/tests_<name>.md",
+            "clarification path", "gates to close",
+        ),
+        "AGENTS.md": ("requirements_missing", "gate_open"),
+    }
+    for relative, phrases in rules.items():
+        for root in (ROOT, target):
+            text = " ".join((root / relative).read_text().lower().split())
+            for phrase in phrases:
+                assert phrase.lower() in text, f"{relative}: missing stop rule: {phrase}"
+    for relative in ("templates/project-AGENTS.md", "README.md"):
+        text = " ".join((ROOT / relative).read_text().lower().split())
+        for phrase in ("requirements_missing", "gate_open"):
+            assert phrase in text, f"{relative}: missing stop-rule parity: {phrase}"
+
+
 def main() -> int:
     sys.path.insert(0, str(ROOT / "bin"))
     from validate import referenced_requirements
@@ -161,7 +333,11 @@ def main() -> int:
             assert_file(vendor, relative)
         agents_text = (vendor / "AGENTS.md").read_text(encoding="utf-8")
         assert "demo" in agents_text, "AGENTS.md was not rendered with the project name"
+        assert_epic_workflow(vendor)
         set_checks(vendor)
+        assert_test_generator_install(vendor, "vendor")
+        assert_test_generator_workflow(vendor)
+        assert_test_generator_blockers(vendor)
         assert validate(vendor).returncode == 0, "vendor install should validate"
 
         # 2. The SDD gate rejects a missing spec and accepts a present spec.
@@ -173,6 +349,7 @@ def main() -> int:
                 "title": "Demo feature",
                 "description": "Proves the SDD gate.",
                 "acceptance": ["the feature works"],
+                "initiative": "demo_epic",
                 "sdd": True,
                 "status": "spec_ready",
             },
@@ -239,7 +416,15 @@ def main() -> int:
         assert (linked / ".agents/specs.md").is_symlink(), (
             "shared process docs should be symlinked"
         )
+        assert_epic_workflow(linked)
+        add_feature(linked, {
+            "id": 1, "name": "epic_demo", "title": "Epic demo",
+            "initiative": "demo_epic", "sdd": False, "status": "pending",
+        })
         set_checks(linked)
+        assert_test_generator_install(linked, "link")
+        assert_test_generator_workflow(linked)
+        assert_test_generator_blockers(linked)
         must_fail(
             [
                 sys.executable,
@@ -257,6 +442,18 @@ def main() -> int:
         must_run([sys.executable, str(HARNESS), "sync", str(linked)])
         must_run([sys.executable, str(HARNESS), "doctor", str(linked)])
 
+        # Sync refreshes shared policy, never overwrites project-owned rules.
+        for target in (vendor, linked):
+            owned = ("AGENTS.md", ".agents/conventions.md", ".agents/style.md")
+            for relative in owned:
+                with (target / relative).open("a", encoding="utf-8") as handle:
+                    handle.write("\nProject-owned marker.\n")
+            before = {relative: (target / relative).read_text() for relative in owned}
+            must_run([sys.executable, str(HARNESS), "sync", str(target)])
+            assert_epic_workflow(target)
+            for relative in owned:
+                assert (target / relative).read_text() == before[relative], relative
+
         # 6. A cloned linked target may have stale shared symlinks; init fixes them.
         (linked / ".agents/specs.md").unlink()
         (linked / ".agents/specs.md").symlink_to("wrong.md")
@@ -273,7 +470,7 @@ def main() -> int:
         )
         must_run([sys.executable, str(HARNESS), "doctor", str(linked)])
 
-    print("selftest: OK (vendor + link + SDD gate + strict mode)")
+    print("selftest: OK (vendor + link + SDD gate + strict mode + epic workflow + test-generator)")
     return 0
 
 

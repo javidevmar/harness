@@ -24,19 +24,20 @@ repository.
 | Piece | What it is |
 | --- | --- |
 | `feature_list.json` | Work queue: one feature at a time, with state (`pending` → `spec_ready` → `in_progress` → `done` / `blocked`). |
-| `specs/<NNN>_<name>/` | Per-feature SDD package: `requirements.md` + `design.md` + `tasks.md`. |
+| `specs/<NNN>_<name>/` | Per-feature SDD package: `requirements.md` + `design.md` + `tasks.md` + `tests.md` (test-generator). |
 | `progress/current.md` | Live state of the active session; maintained **while** working. |
 | `progress/history.md` | Append-only bitácora of closed sessions. |
 | `CHECKPOINTS.md` | Objective criteria for a correct final state. |
 | `harness.config.json` | Project adapter: paths, setup, checks, gates, protected paths. |
 | `init.sh` | Executable verification: harness + feature queue + specs + project checks. |
-| `.opencode/agents/` | `leader`, `spec-author`, `implementer`, `reviewer`. |
+| `.opencode/agents/` | `leader`, `spec-author`, `test-generator`, `implementer`, `reviewer`. |
 | `.opencode/commands/` | `/next-feature`, `/close-session`. |
 
 ## 2. Before starting (mandatory)
 
-1. Run `./init.sh` and verify it is green. If it fails, **stop** and resolve the
-   environment before touching anything.
+1. Run `./init.sh` and verify it is green. Unexpected failures mean **stop** and
+   resolve the environment. A generator-recorded feature RED after a known-green
+   pre-test gate follows [test handoff](.agents/specs.md#test-generation-and-handoff).
 2. Read `progress/current.md` to learn where the last session stopped.
 3. Read `feature_list.json`. Every feature with `"sdd": true` (or without the
    field when `sdd.default` is true) goes through SDD.
@@ -52,11 +53,29 @@ repository.
   exit 0.
 - **Do not skip the spec phase.** A feature with `sdd: true` needs
   `specs/<NNN>_<name>/` approved before code.
+- **Slice vertically by default.** Prefer one thin, demoable end-to-end
+  increment whose acceptance is observable behavior, not layer completion.
+  Indivisible work ships as one feature with the reason in `design.md`. The
+  slice contract and the exception live in [`.agents/specs.md`](.agents/specs.md).
 - **Do not skip the human gates.** The leader stops at `spec_ready` and again
   before commits.
 - **Do not commit without explicit user approval.** The atomic commit is the
   final step, after implementation, review and user review of the working tree.
 - **Do not push without explicit user approval.**
+- **Tests belong exclusively to `test-generator`.** Only it edits tests,
+  fixtures, snapshots, test assets, assertions, expected outputs and the test
+  handoff. Leader reads and forwards `THIS IS THE TESTS -> progress/tests_<name>.md`
+  plus its full unchanged contract before implementer reproduces RED and changes
+  only production to GREEN. Corrections/new coverage return through leader to
+  generator; no role relaxes tests to pass. Missing requirements or open gates
+  return `REQUIREMENTS_MISSING` / `GATE_OPEN` to the leader; nobody invents
+  requirements or bypasses gates. See
+  [test handoff](.agents/specs.md#test-generation-and-handoff).
+- **Optional epics are sequential.** The same `initiative` groups features in
+  ascending id order; finish predecessor review/user gates before the next
+  feature, not necessarily its PR merge. Follow
+  [epics and stacked PRs](.agents/specs.md#epics-and-stacked-prs) for safe branch
+  preparation and one PR per feature, never an aggregate epic PR.
 - **Document what you do** in `progress/current.md` while you work.
 - **Leave the repository clean** when closing (see §5).
 - **If you do not know something, read the docs** (§7) before inventing it.
@@ -68,7 +87,8 @@ repository.
 
 ```text
 pending → [spec-author] → spec_ready → ⏸ HUMAN → in_progress
-        → [implementer → reviewer] → ⏸ USER reviews → OK
+        → [leader → test-generator → leader → implementer → reviewer]
+        → ⏸ USER reviews → OK
         → atomic commits → done
 ```
 
@@ -78,11 +98,16 @@ pending → [spec-author] → spec_ready → ⏸ HUMAN → in_progress
    `spec_ready`.
 3. **Pause.** The human reads the spec and approves (or requests changes).
 4. On approval, the `leader` sets the feature to `in_progress` and launches
-   `implementer`.
-5. The `implementer` executes `tasks.md` one task at a time, marking `[x]`,
-   with its test per task.
-6. The `reviewer` verifies `R<n>` ↔ test traceability and that no task is left
-   `[ ]`; it approves or rejects with a verdict file.
+   `test-generator`, reads its full persistent contract, then relays it unchanged
+   with the exact marker to `implementer`. Authorized `sdd: false` work uses
+   approved acceptance, without a spec; target SDD default remains true.
+5. Each task cycles generator RED → leader handoff → implementer minimal GREEN.
+   Implementer never edits tests and marks only implementation tasks; leader
+   reflects generator task completion from its recorded evidence.
+6. The `reviewer` verifies `R<n>` (or direct acceptance) ↔ test traceability in
+   `tests.md`, meaningful RED/GREEN and unchanged tests against the handoff
+   baseline, and no task is left `[ ]`; it approves or rejects with a verdict
+   file.
 7. **Pause.** The user reviews the uncommitted working tree and gives explicit
    approval.
 8. With approval: atomic commits → feature `done` → summary moved to
@@ -131,7 +156,7 @@ component) and route them here. Keep them consistent with this file.
 
 - **Default agent:** `leader` (configured in `opencode.json`). It orchestrates
   and does not edit application code.
-- **Subagents:** `spec-author`, `implementer` and `reviewer`; only the leader
+- **Subagents:** `spec-author`, `test-generator`, `implementer` and `reviewer`; only the leader
   (or the human) launches them.
 - **Commands:** `/next-feature` starts the next pending feature;
   `/close-session` runs the §5 protocol.

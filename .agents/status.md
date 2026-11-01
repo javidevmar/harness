@@ -1,17 +1,19 @@
 # Status and roadmap
 
 Context for AI agents. General index: [`../AGENTS.md`](../AGENTS.md). Updated:
-2026-10-31.
+2026-11-01.
 
-`feature_list.json` is the source of truth for the queue; this page is a
-snapshot for orientation.
+`feature_list.json` is the source of truth for the queue in target projects;
+this page is a snapshot for orientation. This source repo runs
+`feature_queue: false` and has no queue or bitácora.
 
 ## Done
 
 - Portable constitution/router (`AGENTS.md`) and expanded articles
   (`.agents/specs.md`, `architecture.md`, `conventions.md`, `style.md`,
   `environment.md`).
-- Four OpenCode agents (`leader`, `spec-author`, `implementer`, `reviewer`) and
+- OpenCode agents (`leader`, `spec-author`, `test-generator`, `implementer`,
+  `reviewer`) and
   two commands (`/next-feature`, `/close-session`).
 - Feature queue, EARS spec template, bitácora (`progress/current.md` +
   `progress/history.md`) and `CHECKPOINTS.md`.
@@ -26,7 +28,9 @@ snapshot for orientation.
 
 ## In progress
 
-- None.
+- Feature 8: fifth agent `test-generator`, exclusive test ownership and full
+  RED/contract/GREEN handoff. Implementation awaiting review; queue remains
+  authoritative. Feature 4/7 work is paused for user review; 5/6 remain pending.
 
 ## Next
 

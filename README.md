@@ -12,11 +12,13 @@ adapter (`harness.config.json`) supplies the verification commands.
 - **A constitution** — `AGENTS.md` plus the `.agents/*.md` articles. Every
   agent reads the same rules, and any request that conflicts with them must be
   surfaced as an amendment.
-- **Four agents** — `leader` (orchestrates), `spec-author` (writes the spec),
-  `implementer` (TDD), `reviewer` (read-only verdict).
+- **Five agents** — `leader` (orchestrates), `spec-author` (writes the spec),
+  `test-generator` (exclusively writes tests/assets and records RED),
+  `implementer` (production to GREEN), `reviewer` (read-only verdict).
 - **A feature queue** — `feature_list.json`, one feature at a time, with the
   states `pending → spec_ready → in_progress → done` (or `blocked`).
-- **An SDD package per feature** — `specs/<NNN>_<name>/{requirements,design,tasks}.md`.
+- **An SDD package per feature** — `specs/<NNN>_<name>/{requirements,design,tasks,tests}.md`
+  (`tests.md` is the test-generator's requirement/task → tests table).
   Requirements are strict EARS; every requirement maps to a test or an
   approved, documented verification.
 - **A bitácora** — `progress/current.md` while working, `progress/history.md`
@@ -62,7 +64,8 @@ repo, or re-run the installer with `--force`.
 
 ### This repository
 
-This repository is the harness source and is self-hosted. Run:
+This repository is the harness source. It runs with `feature_queue: false`: it
+ships the queue/spec/bitácora workflow to targets instead of using it here. Run:
 
 ```bash
 ./init.sh
@@ -90,13 +93,13 @@ target-repo/
 │   ├── bin/validate.py
 │   └── schema/               # JSON schemas for the harness files
 ├── .opencode/
-│   ├── agents/               # leader, spec-author, implementer, reviewer
+│   ├── agents/               # leader, spec-author, test-generator, implementer, reviewer
 │   └── commands/             # /next-feature, /close-session
 ├── progress/
 │   ├── current.md            # live session log
 │   └── history.md            # append-only log
 └── specs/
-    ├── _template/            # requirements, design, tasks
+    ├── _template/            # requirements, design, tasks, tests
     └── <NNN>_<name>/         # one per SDD feature
 ```
 
@@ -110,7 +113,7 @@ spec_ready
   │  ⏸ HUMAN approves the spec
   ▼
 in_progress
-  │  [implementer → reviewer]
+  │  [leader → test-generator → leader → implementer → reviewer]
   ▼
 ⏸ USER reviews the uncommitted working tree
   │  OK
@@ -122,19 +125,43 @@ The leader stops at both gates. It never launches the implementer from
 `pending` or `spec_ready`, and it never commits or pushes without explicit user
 approval.
 
+After approved scope, test-generator writes tests and meaningful RED, plus
+`specs/<NNN>_<name>/tests.md` (requirement/task → tests) for SDD work, then
+returns exactly `THIS IS THE TESTS -> progress/tests_<name>.md`. Leader reads
+and forwards the entire unchanged persistent contract plus that marker, not a
+summary. It lists exact paths/names/commands, requirements (or direct acceptance),
+coverage, expected/actual RED and ownership inventory/file SHA-256 baselines.
+Implementer reads it fully, reproduces RED, changes minimum production to GREEN
+and verifies tests/handoff unchanged against that baseline, not HEAD. Only
+generator edits tests, fixtures, snapshots, test assets, assertions, expected
+outputs or the handoff, including corrections. Missing tests/new coverage or
+reviewer test rejection stop implementation and return through leader to
+generator; resume only with refreshed RED and full contract. `REQUIREMENTS_MISSING`
+and `GATE_OPEN` escalations reach the leader, which clarifies or waits; nobody
+invents requirements or bypasses gates. Production defects
+return to implementer. Docs-only work may declare explicitly approved N/A, never
+invent RED. See [test handoff](.agents/specs.md#test-generation-and-handoff).
+
 ## Feature lifecycle
 
 | State | Meaning |
 | --- | --- |
 | `pending` | No spec yet. The spec-author is the next actor. |
 | `spec_ready` | Spec written. Waiting for human approval. Do not touch code. |
-| `in_progress` | Spec approved. Implementer working. |
+| `in_progress` | Scope approved. Generator/implementer cycle active. |
 | `done` | Green checks, reviewer approved, user reviewed the working tree, commits made, session closed. |
 | `blocked` | Stuck. The reason lives in `progress/current.md` or `progress/spec_<name>.md`. |
 
 A feature is `sdd: true` when it needs the full spec. If the field is omitted,
 `sdd.default` in `harness.config.json` applies (default `true`). Set
-`sdd: false` for work that predates the harness or is genuinely trivial.
+`sdd: false` for work that predates the harness or is genuinely trivial. This
+source repository explicitly permits direct implementation (`sdd.default: false`)
+from approved acceptance, without source specs; the same test handoff/review
+rules apply. Target default remains `true`.
+
+Target projects keep `feature_queue: true` (the default). Set it to `false` only
+for a repository that ships process assets but does not run a queue, like this
+source repo; the validator then skips the queue and bitácora files.
 
 A feature entry looks like this:
 
@@ -145,9 +172,9 @@ A feature entry looks like this:
   "title": "User login",
   "description": "Email/password login with a session cookie.",
   "acceptance": [
-    "valid credentials create a session",
-    "invalid credentials return a generic error",
-    "the session expires after the configured TTL"
+    "valid credentials open the dashboard",
+    "invalid credentials show one generic error",
+    "the session expires after the configured TTL and returns to the login screen"
   ],
   "initiative": "auth",
   "sdd": true,
@@ -155,9 +182,39 @@ A feature entry looks like this:
 }
 ```
 
-`initiative` is optional; use it when several features ship as a stack of
-branches/PRs. `acceptance` is the input the spec-author must cover with
-`R<n>` requirements.
+`initiative` is the optional epic identity: the same value groups features,
+ordered strictly by ascending feature `id` (not array order). No extra epic
+registry/schema is needed. `acceptance` describes observable behavior, never layer completion
+such as "migration created" or "endpoint added"; it is the input the spec-author
+must cover with `R<n>` requirements.
+
+### Optional epics: sequential feature PRs
+
+Generate specs AND implement tasks/features strictly sequentially, never in
+parallel or ahead of the predecessor's review/user gates and authorized commits.
+A blocked predecessor blocks its successors. Do not require its PR to merge:
+unmerged parents form a linear stack, one branch/PR per feature, no aggregate epic PR.
+
+Before writing feature files, fetch the selected remote and safely update the
+local base with `git merge --ff-only <remote>/<base>`. Prefer `development` if
+local or remote; otherwise `main`/`master` (the remote default resolves both).
+Stop on dirty work, divergence or ambiguity; never reset, auto-stash or discard
+work. The first `feature/<name>` starts from that updated base. Successors start
+from the safely refreshed previous branch while unmerged, preserving local
+reviewed commits; after merge, use the updated base. Check actual PR state, not
+ancestry alone: squash/rebase merges do not preserve the original ancestry.
+
+After expressly authorized pushes, the bottom PR targets the base and later PRs
+target the previous unmerged feature branch. Each body identifies the epic,
+ordered feature chain/PR links, spec when applicable and verification context.
+When a parent merges, verify/reconcile the successor's remote PR base (retarget
+when needed) and inspect the diff before proceeding. Never silently rewrite
+published work. Commit/push approval remains required; no merge permission is
+implied. Ordinary `gh pr create --base <parent-or-base> --head feature/<name>`
+suffices; `gh-stack` is optional if already installed, with no new runtime dependency.
+
+Canonical safety, sequencing and evidence rules:
+[epics and stacked PRs](.agents/specs.md#epics-and-stacked-prs).
 
 ## Configure verification
 
@@ -226,6 +283,33 @@ validator and schemas, and the shared docs/agents are copied into the repo.
 If the target already has `AGENTS.md`, `opencode.json` or `.agents/*.md`, merge
 the matching template manually.
 
+For the epic workflow update, run `/path/to/harness/bin/harness sync <target>`
+in either link or vendor mode to refresh shared process docs, prompts, commands
+and checkpoints. Sync does **not** overwrite project-owned files: manually merge
+the epic pointer from `templates/project-AGENTS.md` into target `AGENTS.md` and
+the branch/PR rules from `templates/agents/{conventions,style}.md` into the
+corresponding target `.agents/` docs, replacing conflicting old `main`-only rules.
+Then run the target's `./init.sh`. New installs receive these templates directly;
+existing feature queues/initiative values and target SDD default `true` are unchanged.
+
+For the test-generator update, `harness sync <target>` installs/syncs the new
+shared `.opencode/agents/test-generator.md` in link and vendor modes and refreshes
+validator, prompts, process and checkpoints. It does NOT overwrite project-owned
+`AGENTS.md`, conventions or existing `specs/_template/tasks.md`: manually merge
+the matching constitution, testing ownership and task-allocation templates.
+New installs receive them directly; no config/schema migration or SDD default
+change is needed. Then run the target's `./init.sh`.
+
+Agent frontmatter allow/deny rules cover conventional test locations only
+(`tests/`, `test/`, colocated `*.test.*`/`*.spec.*`/`test_*.py`, fixtures,
+snapshots, test-assets and this harness's `bin/selftest.py`). During installation,
+manually tailor generator allow rules and implementer deny rules for custom test
+paths, preserving the final `.harness/**` deny. These edit rules are NOT complete
+mechanical protection: shell is NOT sandboxed and ownership applies through all
+tools. Shared prompts are refreshed by sync; retain/reapply project-specific
+frontmatter tailoring explicitly (a linked edit changes shared source, so keep
+project-local tailored copies/configuration rather than editing through links).
+
 ## Customize
 
 - **Constitution** — edit `AGENTS.md` in the target project. Keep the hard rules;
@@ -238,10 +322,12 @@ the matching template manually.
   `--with data-model,data-sources`. For a large component, copy
   `templates/component-AGENTS.md` to `<component>/AGENTS.md` and route it from
   the root constitution.
-- **Agents** — the four prompts live in `.opencode/agents/`. Add deny rules for
+- **Agents** — the five prompts live in `.opencode/agents/`. Add deny rules for
   your source tree to the leader frontmatter if you want a mechanical guard;
   the prompts already treat `agents.protected_paths` as read-only. The
-  spec-author and reviewer are locked to the spec surface by default.
+  spec-author is locked to spec/state artifacts, reviewer to its verdict, and
+  test-generator to conventional tests/assets plus its handoff. Tailor test
+  frontmatter as described above; implementer never edits tests at any location.
 - **Checks** — put the real commands in `harness.config.json`; keep `init.sh`
   generic.
 
@@ -252,7 +338,6 @@ the matching template manually.
 ├── AGENTS.md                 # constitution for this repo
 ├── CHECKPOINTS.md            # shared final-state checklist
 ├── README.md
-├── feature_list.json         # this repo's queue
 ├── harness.config.json       # this repo's adapter (runs the self-test)
 ├── init.sh                   # generic executable gate
 ├── .agents/                  # expanded articles (specs, architecture, ...)
@@ -261,7 +346,6 @@ the matching template manually.
 │   ├── harness               # installer / linker / sync / doctor
 │   ├── validate.py           # harness + check runner
 │   └── selftest.py           # one runnable check for the harness itself
-├── progress/                 # this repo's bitácora
 ├── schema/                   # JSON schemas
 ├── specs/_template/          # spec template copied into targets
 └── templates/                # project-owned files rendered for targets
@@ -272,7 +356,8 @@ the matching template manually.
 1. **One feature at a time.** No mixed changes from different features.
 2. **Spec before code.** `sdd: true` means `specs/<NNN>_<name>/` is approved
    before the implementer starts.
-3. **TDD where it applies.** Tests are tasks, not an afterthought.
+3. **Separate test ownership.** Generator RED, leader full handoff, implementer
+   minimum GREEN; tests are tasks, not an afterthought.
 4. **Results in files, not chat.** Subagents return one line with a path.
 5. **The bitácora is written while working.** `progress/current.md` is not a
    post-hoc summary.
@@ -280,6 +365,9 @@ the matching template manually.
 7. **Executable truth.** `./init.sh` is the gate; opinions do not close features.
 8. **The harness is portable.** Project-specific facts live in `.agents/` and
    `harness.config.json`, never hard-coded in agent prompts.
+9. **Vertical slices by default.** A feature should be one thin, demoable
+   end-to-end increment; a layer-by-layer plan is split when it can be. Work
+   that cannot be divided ships as one feature with the reason in its spec.
 
 ## Requirements
 
@@ -296,4 +384,5 @@ The structure is based on the harness used in the **1poller** repository:
 `AGENTS.md` as the constitution/router, `feature_list.json` as the queue,
 `specs/<NNN>_<name>/` with EARS requirements, `progress/current.md` +
 `progress/history.md` as the bitácora, `CHECKPOINTS.md`, `init.sh`, and the
-`leader` / `spec-author` / `implementer` / `reviewer` subagents.
+original `leader` / `spec-author` / `implementer` / `reviewer` roles, now extended
+with exclusive `test-generator` ownership.

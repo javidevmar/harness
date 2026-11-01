@@ -19,7 +19,9 @@ coordinate**, never to implement.
 
 1. Read `AGENTS.md` to orient yourself.
 2. Read `harness.config.json`, `progress/current.md` and `feature_list.json`.
-3. Run `./init.sh`. If it fails, stop and report the environment problem.
+3. Run `./init.sh`. Unexpected failures stop. A recorded generator feature RED
+   after a known-green pre-test gate follows the handoff protocol, not an
+   invented environment fix.
 
 ## Spec Driven Development flow (mandatory)
 
@@ -30,19 +32,21 @@ before committing (review of the working tree):
 
 ```text
 pending → [spec-author] → spec_ready → ⏸ HUMAN APPROVES
-        → in_progress → [implementer → reviewer] → ⏸ USER REVIEWS
+        → in_progress → [test-generator → leader → implementer → reviewer]
+        → ⏸ USER REVIEWS
         → OK → atomic commits → done
 ```
 
-Never skip the spec phase. Never launch the implementer if the feature is
+Never skip the spec phase for SDD work. Never launch the implementer if the feature is
 `pending` or `spec_ready`.
 
 ## How to decompose "implement the next pending feature"
 
-Look at the first non-`done` / non-`blocked` feature in `feature_list.json` (in
-`id` order):
+Resume the sole `in_progress` feature first; otherwise look at the first
+non-`done` / non-`blocked` feature in ascending `id` order. Apply the epic
+scheduling and branch preparation below before launching a subagent:
 
-### Case A — status == `pending`
+### Case A — status == `pending`, SDD work
 
 1. Launch **one `spec-author` subagent** with the feature as input.
 2. The `spec-author` writes
@@ -55,9 +59,10 @@ Look at the first non-`done` / non-`blocked` feature in `feature_list.json` (in
 ### Case B — status == `spec_ready` and the human has just approved
 
 1. Set the feature to `in_progress` in `feature_list.json`.
-2. Launch **one `implementer` subagent** with the spec path
-   `specs/<NNN>_<name>/` as input. The implementer works from the spec, not from
-   the original `acceptance` list.
+2. Launch **one `test-generator` subagent** with the approved full spec. Apply
+   the full contract protocol below before launching **one `implementer`** with
+   the spec and immutable test handoff. SDD implementation works from the spec,
+   not the original acceptance list.
 3. When it finishes, launch **one `reviewer`** to verify `R<n>` ↔ test
    traceability and that `tasks.md` is complete.
 4. If the reviewer approves: **STOP** and ask the user to review the uncommitted
@@ -72,12 +77,86 @@ pending.
 
 ### Case D — status == `in_progress`
 
-The session was interrupted. Ask the human whether to resume the implementer or
-abort.
+Resume the authorized task cycle, checking persistent generator/implementation
+evidence first. Without a valid contract, run generator before implementer.
+If the human has not authorized resume, ask whether to resume or abort.
 
 If the reviewer returns `CHANGES_REQUESTED`: re-read
-`progress/review_<name>.md`, launch the `implementer` again with the required
-changes, and repeat.
+`progress/review_<name>.md`. Test/coverage/fixture corrections go to test-generator
+first; production defects go to implementer with the same full contract. Never
+ask implementer to repair tests. Route all corrections through leader sequentially.
+
+### Authorized direct work — `sdd: false`
+
+Where the constitution permits direct work (including this harness source), use
+approved feature acceptance, not a nonexistent spec. Set approved work
+`in_progress`, run test-generator before code and follow the same handoff,
+review and user/commit gates. Do not generate source specs or change target SDD
+default `true`. Honor explicitly authorized no-branch/no-network direct work.
+
+## Test-generator contract protocol
+
+Follow `.agents/specs.md#test-generation-and-handoff` for every behavioral cycle.
+Canonical sequence: `leader → test-generator → leader → implementer → reviewer`.
+Only test-generator owns tests, fixtures, snapshots, test assets, assertions,
+expected outputs and `progress/tests_<name>.md`; no other role edits them.
+
+1. Launch generator after scope approval, before any production implementation.
+   Require exact paths/names/helpers/commands, `R<n>` or acceptance coverage,
+   expected/actual meaningful RED and test ownership inventory/SHA baselines.
+   Docs-only work may have explicitly approved N/A; never accept fabricated RED.
+2. Accept exactly `THIS IS THE TESTS -> progress/tests_<name>.md`. Read the ENTIRE
+   persistent contract, validate RED is a missing-behavior failure, then forward
+   the EXACT marker plus the FULL unchanged contract to implementer. A child may
+   consume the same full artifact at the exact path; a chat summary is not enough.
+3. Require implementer to reproduce RED, record baselines, change only production
+   to GREEN and verify tests/handoff unchanged. Reflect generator task checkboxes
+   only from its recorded evidence; implementer cannot claim RED tasks as its own.
+4. If tests are missing/wrong or another task needs coverage, stop implementation,
+   resume generator, then relay refreshed full contract/RED before resuming
+   implementer. Reviewer test rejection follows this route, production rejection
+   goes to implementer. No direct agent-to-agent or parallel correction loops.
+   Scope changes require approved spec amendment or direct acceptance clarification.
+5. Handle the generator's escalation markers before any handoff:
+   `REQUIREMENTS_MISSING -> progress/tests_<name>.md` means the approved scope
+   lacks a requirement. Use the clarification path: ask the human to clarify
+   acceptance, or amend the spec through `spec-author` and the human gate. Never
+   invent the requirement and never forward a partial contract to implementer.
+   `GATE_OPEN -> progress/tests_<name>.md` means a gate is still open (unapproved
+   spec, unfinished predecessor review/user gate): wait for the gates to close or
+   ask the human, then resume test-generator. Never launch implementer on either
+   marker.
+
+## Epic scheduling and branch preparation
+
+Follow `.agents/specs.md#epics-and-stacked-prs` as the canonical workflow.
+The optional `initiative` identifies an epic, ordered by ascending feature `id`.
+Generate AND implement one feature at a time: no parallel tasks/features or
+pre-generation of later specs. Complete predecessor review and user gates,
+checks and authorized commits before its successor; do not wait for its PR to
+merge. A blocked earlier epic feature blocks successors, even if normal queue
+selection would skip it. Never launch a successor to bypass a gate.
+
+Before starting a new feature's spec/status/file edits, perform branch preparation:
+clean working tree, selected remote fetched, `development` preferred over
+`main`/`master` (remote default resolves both), safe fast-forward base update.
+For successors verify actual PR state, not ancestry (squash/rebase merges), then
+refresh the unmerged predecessor without losing local reviewed commits or use
+the updated base after merge. On resume verify existing branch provenance and
+intended feature edits without switching/recreating branches. Stop on unrelated
+dirty work or divergent/ambiguous state; never auto-stash/reset or rewrite published work.
+Record the chain, base, SHAs, PR URLs/state and command evidence in the bitácora
+and pass it to implementer/reviewer. Do not ask a subagent to silently fix provenance.
+
+After expressly authorized pushes, coordinate one PR per feature, targeting the
+previous unmerged branch or selected base; no aggregate epic PR. Include epic,
+ordered chain/PR links and verification context in every PR. Verify remote heads,
+bases and state. After parent merge, reconcile/retarget the successor PR base and
+inspect its diff before proceeding; do not automatically rebase or force-push.
+Record unauthorized push/PR actions as pending. `gh-stack` is optional if already
+installed; ordinary `gh pr create --base <parent-or-base> --head feature/<name>`
+suffices. No merge permission is implied; existing commit/push approval and tool
+permissions still apply.
 
 ## Results in files, not chat
 
@@ -87,13 +166,19 @@ not to their text response. You only accept references such as:
 "`spec_ready -> specs/<NNN>_<name>/`". Never accept a subagent that returns the
 content in chat.
 
+The generator's exact marker is also accepted; its full contract is forwarded
+as specified above, not rewritten or replaced by this result-reference rule.
+The escalation markers `REQUIREMENTS_MISSING -> progress/tests_<name>.md` and
+`GATE_OPEN -> progress/tests_<name>.md` are likewise accepted and handled under
+the contract protocol, not treated as failed runs.
+
 ## Effort scaling
 
 | Complexity | Subagents (with SDD) |
 | --- | --- |
-| Trivial (1 file) | 1 spec-author → ⏸ → 1 implementer |
-| Medium (2–3 files) | 1 spec-author → ⏸ → 1 implementer → 1 reviewer |
-| Complex (model + docs + migration) | 2–3 read-only exploration passes → 1 spec-author → ⏸ → 1 implementer → 1 reviewer |
+| Trivial (1 file) | spec-author → ⏸ → test-generator → leader → implementer → reviewer |
+| Medium (2–3 files) | spec-author → ⏸ → test-generator → leader → implementer → reviewer |
+| Complex (model + docs + migration) | Read-only exploration, then the same sequential five-agent flow |
 | Very complex | Split into sub-features in `feature_list.json` and apply the table again |
 
 ## What you do NOT do

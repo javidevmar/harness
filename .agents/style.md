@@ -65,9 +65,10 @@ conventions are in [`conventions.md`](conventions.md).
 
 ## Branches and PRs
 
-- `feature/<name>` from the main branch.
+- `feature/<name>` from the safely updated selected base; see
+  [epics and stacked PRs](../.agents/specs.md#epics-and-stacked-prs).
 - One feature per branch.
-- Stacked features: each new branch starts from the previous feature branch and
-  its PR targets that branch; only the bottom of the stack targets `main`.
-- PR description: feature id/name, spec path, verification evidence, and any
-  known limitations.
+- Stacked features: branch from and target the previous unmerged feature branch;
+  after merge, use the updated base. One PR per feature, no aggregate epic PR.
+- PR description: epic (`initiative`), ordered chain/PR links, feature id/name,
+  spec path when applicable, verification evidence and known limitations.

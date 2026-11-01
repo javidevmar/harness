@@ -40,6 +40,14 @@ harness defaults.
 
 ## Testing
 
+- Only `test-generator` creates, edits or deletes tests, fixtures, snapshots,
+  test assets, assertions, expected outputs and `progress/tests_<name>.md`.
+  Implementer reads/runs them only, reproduces contract RED, makes minimum
+  production GREEN and verifies tests unchanged from generator SHA baselines.
+  Test corrections/new coverage return through leader to generator before resume;
+  see [test handoff](specs.md#test-generation-and-handoff).
+- Tailor generator allow/implementer deny frontmatter for custom test paths.
+  Conventional paths are not complete protection; shell is NOT sandboxed.
 - Framework and command: TODO.
 - Unit / integration / end-to-end split: TODO.
 - Test data and fixtures: TODO.
@@ -63,3 +71,7 @@ harness defaults.
 - Conventional commits, atomic, English: TODO if different.
 - Commit only with explicit user approval; never push without approval.
 - Branch per feature: `feature/<name>`.
+- Prefer updated `development`, otherwise `main`/`master`; optional `initiative`
+  epics use ascending feature ids. Follow
+  [branch preparation and PR policy](../.agents/specs.md#epics-and-stacked-prs)
+  before edits; stop on dirty/divergent/ambiguous state, never discard work.

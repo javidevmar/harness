@@ -4,6 +4,7 @@
   "description": "Portable, project-agnostic SDD harness.",
   "harness_version": 1,
   "language": "en",
+  "feature_queue": false,
   "paths": {
     "feature_list": "feature_list.json",
     "specs": "specs",
@@ -28,8 +29,8 @@
     "protected_paths": [".harness/**"]
   },
   "sdd": {
-    "default": true,
-    "require_human_spec_approval": true,
+    "default": false,
+    "require_human_spec_approval": false,
     "require_human_commit_approval": true
   }
 }

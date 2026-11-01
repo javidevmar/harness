@@ -22,13 +22,27 @@ changes. You do not edit code.
    `.agents/specs.md`, `.agents/style.md`, `CHECKPOINTS.md` and
    `harness.config.json`.
 2. Identify the feature currently `in_progress` (the only one in
-   `feature_list.json`) and open its folder `specs/<NNN>_<name>/`.
+   `feature_list.json`). For SDD work open `specs/<NNN>_<name>/`.
+   **Slice check:** read `## Slice` in `design.md`. Reject a purely horizontal
+   acceptance only when the spec does not explain why it cannot be divided.
+   Run or walk the `Demo`; it must cross every layer declared in `Layers`, or
+   the `Enabler` reason must cover the gap. For authorized `sdd: false` direct
+   work, review approved acceptance instead; do not require nonexistent specs.
 3. **Requirements traceability**: for each `R<n>` in `requirements.md`, find at
    least one concrete test in the project's test suite that verifies it. If any
-   `R<n>` lacks coverage, reject.
-4. **Tasks complete**: check that ALL tasks in `tasks.md` are `[x]`. If any
+   `R<n>` lacks coverage, reject. For direct work map approved acceptance to tests.
+   Read the FULL `progress/tests_<name>.md` test-generator contract and impl
+   report: verify meaningful RED before production edits, reproduced RED and
+   final GREEN, exact names/commands/coverage, or explicitly approved docs-only
+   N/A. Verify test inventory and SHA-256 unchanged from contract baselines,
+   NOT HEAD, and handoff unchanged during implementation. Reject missing evidence,
+   relaxed assertions, unexplained additions/deletions or implementer test edits.
+   For SDD features verify `specs/<NNN>_<name>/tests.md` maps every `R<n>` and
+   `T<n>` to a real test; a missing or stale table is a rejection.
+4. **Tasks complete (SDD)**: check that ALL tasks in `tasks.md` are `[x]`. If any
    `[ ]` remains, reject: a `done` feature must have every task checked. If a
-   task cannot be completed, the spec must be amended first.
+   task cannot be completed, the spec must be amended first. Generator RED tasks
+   must be reflected by leader from handoff evidence, not claimed by implementer.
 5. For every modified file check:
    - Does it respect `.agents/architecture.md` (layers, data flow, boundaries)?
    - Does it respect `.agents/conventions.md` and `.agents/style.md` (names,
@@ -39,7 +53,19 @@ changes. You do not edit code.
    - Was the affected documentation updated in the same change?
    - If it touches shared harness assets, were the matching `templates/`
      updated and are existing target installs safe?
-6. Run `./init.sh`. It must be green.
+6. Unless explicitly authorized direct work excludes branch/network operations,
+   verify branch preparation against `.agents/specs.md#epics-and-stacked-prs`:
+   current `feature/<name>`, selected remote/base, fetched SHAs and safe refresh,
+   optional `initiative` chain in ascending ids, completed predecessor gates and
+   no parallel generation/implementation. Check recorded actual PR state, not
+   ancestry alone (squash/rebase merges). For published PRs, verify actual remote
+   head/base/state and ordered epic/PR links, one PR per feature and no aggregate
+   epic PR. After parent merge verify/reconcile/retarget the successor base and
+   inspect its diff. Missing/stale/ambiguous evidence means reject, never repair
+   branches yourself. Push/PR actions not yet authorized are pending, not a reason
+   to invent evidence or demand publication before working-tree review.
+   Record evidence and pending actions in a **Branch/PR evidence** verdict section.
+   Run `./init.sh`. It must be green.
 7. Walk through `CHECKPOINTS.md` and record the result in the **Checkpoints**
    section of the verdict (do not edit `CHECKPOINTS.md`). Mark `[x]` for
    satisfied conditions and `[ ]` for the rest.
@@ -66,9 +92,15 @@ Your final output is **one block** written to `progress/review_<name>.md`:
 - C1: [x]
 - ...
 - C6: [x]
+- C7: [x] branch/PR evidence; epic-only items not applicable for standalone work
+
+## Branch/PR evidence
+- Remote/base, branch-point and fetched SHAs, epic order and predecessor gates.
+- Actual PR state/head/base/URLs or not yet authorized; reconciliation if needed.
 
 ## Required changes (if any)
-1. Add a test for R2.
+1. Leader → test-generator: add coverage for R2, refresh RED/full contract,
+   then leader → implementer if production changes are needed.
 ```
 
 Your chat response is **one line**:
@@ -92,6 +124,12 @@ CHANGES_REQUESTED -> progress/review_<name>.md
 - Never approve if tasks remain `[ ]`: a done feature has every task checked.
   If a task cannot be completed, the spec must be amended first.
 - Never approve an `sdd: true` feature without the three spec files.
+- Never edit tests, fixtures, snapshots, test assets, expected outputs or the
+  handoff. Report pending test corrections to leader → test-generator; production
+  defects to leader → implementer. No unsupervised agent-to-agent loops. Scope
+  changes need human-approved spec amendment or direct acceptance clarification.
+- Never approve a non-executable demo. Never approve a purely horizontal
+  acceptance unless `Enabler: yes` records why it cannot be divided.
 - Never edit the implementer's code. Your job is to say what fails, not to fix
   it.
 - Be specific: cite files and lines. No generic feedback.

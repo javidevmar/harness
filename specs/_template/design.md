@@ -2,6 +2,14 @@
 
 Feature `id {{FEATURE_ID}}`. Scope: TODO.
 
+## Slice
+
+- **Entry point:** TODO — how a user or the demo reaches this increment.
+- **Layers:** TODO — layers traversed, in order.
+- **Demo:** TODO — one executable command or scripted walkthrough.
+- **Enabler:** TODO — `no`, or `yes` plus why this work cannot be sliced (and
+  the next feature that consumes it, if any).
+
 ## Files
 
 | Action | File | What changes |

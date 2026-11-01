@@ -27,11 +27,11 @@ build commands.
 | `AGENTS.md` | Constitution and documentation router. |
 | `.agents/specs.md` | SDD process: states, EARS, gates, traceability. |
 | `.agents/architecture.md`, `conventions.md`, `style.md`, `environment.md`, `status.md` | Topic docs; project facts or harness maintenance facts. |
-| `.opencode/agents/*.md` | Agent prompts and permissions. |
+| `.opencode/agents/*.md` | Five agents: leader, spec-author, test-generator, implementer, reviewer. |
 | `.opencode/commands/*.md` | Session entry points. |
-| `feature_list.json` | Work queue and feature metadata. |
-| `specs/<NNN>_<name>/` | Requirements, design and tasks for one feature. |
-| `progress/` | Live bitácora + append-only history + per-feature impl/review artifacts. |
+| `feature_list.json` (target) | Work queue and feature metadata. |
+| `specs/<NNN>_<name>/` (target) | Requirements, design, tasks and the tests table for one feature. |
+| `progress/` (target) | Live bitácora + append-only history + per-feature test-contract/impl/review artifacts. |
 | `harness.config.json` | Project adapter: paths, setup, checks, gates, protected paths. |
 | `init.sh` | Thin executable gate; delegates to `bin/validate.py --run-checks`. |
 | `bin/validate.py` | Structural validation + configured setup/check runner. |
@@ -68,7 +68,7 @@ harness repo
 feature_list.json
       │
       ▼
-specs/<NNN>_<name>/  ──approved──▶  code + tests
+specs/<NNN>_<name>/  ──approved──▶  generator RED → leader handoff → implementation GREEN
       │                                  │
       └──────────────┬───────────────────┘
                      ▼
@@ -89,7 +89,6 @@ specs/<NNN>_<name>/  ──approved──▶  code + tests
 ├── AGENTS.md
 ├── CHECKPOINTS.md
 ├── README.md
-├── feature_list.json
 ├── harness.config.json
 ├── init.sh
 ├── .agents/                  # process + topic docs
@@ -100,7 +99,6 @@ specs/<NNN>_<name>/  ──approved──▶  code + tests
 │   ├── harness
 │   ├── selftest.py
 │   └── validate.py
-├── progress/
 ├── schema/
 ├── specs/
 │   └── _template/
@@ -121,6 +119,8 @@ specs/<NNN>_<name>/  ──approved──▶  code + tests
   `AGENTS.md`, `feature_list.json`, `harness.config.json`, `.agents/*` topic
   docs, `specs/` and `progress/`. In link mode, shared assets are symlinks; in
   vendor mode, they are copies. Never silently overwrite project-owned files.
+  The source repo runs `feature_queue: false`: it keeps none of the queue or
+  bitácora files, and validates them only for targets.
 - **The config is the only adapter.** Language and framework specifics belong in
   `harness.config.json` checks, not in generic scripts or agent prompts.
 - **The constitution is executable where possible.** Structural rules are
@@ -129,6 +129,9 @@ specs/<NNN>_<name>/  ──approved──▶  code + tests
 - **No application assumptions.** The harness must work for a Python service, a
   Next.js app, a Rust CLI or a docs repository.
 - **No network in the self-test.** The harness validation must run offline.
+- **Exclusive test ownership.** Only test-generator edits tests/assets/handoff;
+  implementer changes production only. Conventional edit rules are not a shell
+  sandbox; see [test handoff](specs.md#test-generation-and-handoff).
 - **Fail closed.** A missing spec, an invalid status or a red required check
   exits non-zero.
 

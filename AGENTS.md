@@ -3,9 +3,9 @@
 Entry point for AI agents working on the **harness source repository**.
 
 This repository is not an application. It is a portable SDD harness that is
-linked or vendored into other repositories. The harness itself is self-hosted:
-the same constitution, feature queue, specs, bitácora and verification gate
-apply here.
+linked or vendored into other repositories. The source repo ships that workflow
+and verifies it with `./init.sh`; it runs without a feature queue of its own
+(`feature_queue: false`).
 
 **Constitution rule:** treat this file, nested `AGENTS.md` files and the
 `.agents/*.md` articles as the constitution. If a user request conflicts with
@@ -19,54 +19,68 @@ corresponding document in the same change.
 - **Not** a target project. Target projects get a rendered `AGENTS.md`,
   project-owned `.agents/*.md` docs and a `harness.config.json` with their own
   checks.
-- **Dogfooded**: `feature_list.json`, `specs/`, `progress/` and `./init.sh` are
-  live, not examples.
+- **No queue of its own.** This repo edits harness assets directly
+  (`feature_queue: false`, `sdd.default: false`). `feature_list.json`, `specs/`
+  and `progress/` are project-owned files shipped to targets; the workflow is
+  exercised by `bin/selftest.py` and `./init.sh`.
 
 ## 2. The harness pieces
 
 | Piece | What it is |
 | --- | --- |
 | [`AGENTS.md`](AGENTS.md) | Constitution and documentation router. |
-| [`feature_list.json`](feature_list.json) | Work queue: one feature at a time, with state. |
-| [`specs/`](specs/) | Per-feature SDD package: `requirements.md` + `design.md` + `tasks.md`. |
-| [`progress/current.md`](progress/current.md) | Live state of the active session; maintained **while** working. |
-| [`progress/history.md`](progress/history.md) | Append-only bitácora of closed sessions. |
+| `feature_list.json` | Target-owned work queue: one feature at a time, with state. |
+| [`specs/_template/`](specs/_template/) | Shipped spec templates (`requirements.md`, `design.md`, `tasks.md`); `test-generator` adds `tests.md` per feature. |
+| `progress/current.md` | Target-owned live state of the active session. |
+| `progress/history.md` | Target-owned append-only bitácora of closed sessions. |
 | [`CHECKPOINTS.md`](CHECKPOINTS.md) | Objective criteria for a correct final state. |
 | [`harness.config.json`](harness.config.json) | Project adapter: paths, setup, checks, gates. |
-| [`init.sh`](init.sh) | Executable verification: harness + `feature_list.json` + specs + configured checks. |
+| [`init.sh`](init.sh) | Executable verification: harness assets + configured checks. |
 | [`bin/harness`](bin/harness) | Installer/linker/sync/doctor for target repositories. |
 | [`bin/validate.py`](bin/validate.py) | Harness validator and check runner. |
 | [`bin/selftest.py`](bin/selftest.py) | One runnable check for the harness itself. |
-| [`.opencode/agents/`](.opencode/agents/) | `leader`, `spec-author`, `implementer`, `reviewer`. |
+| [`.opencode/agents/`](.opencode/agents/) | `leader`, `spec-author`, `test-generator`, `implementer`, `reviewer`. |
 | [`.opencode/commands/`](.opencode/commands/) | `/next-feature`, `/close-session`. |
 | [`templates/`](templates/) | Project-owned files rendered into target repos. |
 | [`schema/`](schema/) | JSON schemas for the harness files. |
 
 ## 3. Before starting (mandatory)
 
-1. Run `./init.sh` and verify it is green. If it fails, **stop** and fix the
-   environment before touching anything.
-2. Read `progress/current.md` to learn where the last session stopped.
-3. Read `feature_list.json`. Every feature with `"sdd": true` (or without the
-   field when `sdd.default` is true) goes through SDD.
-4. Read `.agents/specs.md` before touching any spec or `sdd: true` feature.
-5. Normal situation: there is exactly one `in_progress` feature (resume it) or
-   the first non-`done` / non-`blocked` feature in `id` order.
+1. Run `./init.sh` and verify it is green. Unexpected failures mean **stop** and
+   fix the environment.
+2. Read [`.agents/status.md`](.agents/status.md) and the documentation router
+   (§8) before touching harness assets.
+3. This repo has no feature queue (`feature_queue: false`): make one coherent
+   change at a time, update the live doc and its `templates/` counterpart
+   together, and leave `./init.sh` green.
 
 ## 4. Hard rules
 
-- **One feature at a time.** Do not mix changes from several features in one
-  session.
-- **Do not declare a feature `done` without green checks.** `./init.sh` must
-  exit 0.
-- **Do not skip the spec phase.** A feature with `sdd: true` needs
-  `specs/<NNN>_<name>/` approved before code.
-- **Do not skip the human gates.** The leader stops at `spec_ready` and again
-  before commits.
+- **One change at a time.** Do not mix unrelated changes in one session.
+- **Keep `./init.sh` green.** It is the executable gate for this repository.
+- **Slice vertically by default.** Prefer one thin, demoable end-to-end
+  increment whose acceptance is observable behavior, not layer completion.
+  Indivisible work ships as one feature with the reason in `design.md`. The
+  slice contract and the exception live in [`.agents/specs.md`](.agents/specs.md).
 - **Do not commit without explicit user approval.** The atomic commit is the
   final step, after implementation, review and user review of the working tree.
 - **Do not push without explicit user approval.**
-- **Document what you do** in `progress/current.md` while you work.
+- **Tests belong exclusively to `test-generator`.** Only it edits tests,
+  fixtures, snapshots, test assets, assertions, expected outputs and the test
+  handoff. Leader reads and forwards `THIS IS THE TESTS -> progress/tests_<name>.md`
+  plus its full unchanged contract before implementer reproduces RED and changes
+  only production to GREEN. Corrections/new coverage return through leader to
+  generator; no role relaxes tests to pass. Missing requirements or open gates
+  return `REQUIREMENTS_MISSING` / `GATE_OPEN` to the leader; nobody invents
+  requirements or bypasses gates. See
+  [test handoff](.agents/specs.md#test-generation-and-handoff).
+- **Optional epics are sequential.** The same `initiative` groups features in
+  ascending id order; finish predecessor review/user gates before the next
+  feature, not necessarily its PR merge. Follow
+  [epics and stacked PRs](.agents/specs.md#epics-and-stacked-prs) for safe branch
+  preparation and one PR per feature, never an aggregate epic PR.
+- **Keep docs and templates in sync.** A rule change updates the live file and
+  the matching `templates/` file in the same change.
 - **Leave the repository clean** when closing (see §6).
 - **If you do not know something, read the docs** (§8) before inventing it.
 - **Shared harness assets are not project code.** In a linked target, do not
@@ -77,9 +91,14 @@ corresponding document in the same change.
 
 ```text
 pending → [spec-author] → spec_ready → ⏸ HUMAN → in_progress
-        → [implementer → reviewer] → ⏸ USER reviews → OK
+        → [leader → test-generator → leader → implementer → reviewer]
+        → ⏸ USER reviews → OK
         → atomic commits → done
 ```
+
+This flow ships to target projects (`feature_queue: true`). This source repo
+has no queue (`feature_queue: false`) and edits harness assets directly; keep
+`./init.sh` green and let the user review the working tree before commits.
 
 1. The `leader` finds the first `pending` feature with `sdd: true`.
 2. It launches `spec-author`, which creates
@@ -87,11 +106,16 @@ pending → [spec-author] → spec_ready → ⏸ HUMAN → in_progress
    `spec_ready`.
 3. **Pause.** The human reads the spec and approves (or requests changes).
 4. On approval, the `leader` sets the feature to `in_progress` and launches
-   `implementer`.
-5. The `implementer` executes `tasks.md` one task at a time, marking `[x]`,
-   with its test per task.
-6. The `reviewer` verifies `R<n>` ↔ test traceability and that no task is left
-   `[ ]`; it approves or rejects with a verdict file.
+   `test-generator`, reads its full persistent contract and `tests.md`, then
+   relays them unchanged with the exact marker to `implementer`. Direct work
+   uses approved acceptance.
+5. Each task cycles generator RED → leader handoff → implementer minimal GREEN.
+   Implementer never edits tests and marks only implementation tasks; leader
+   reflects generator task completion from its recorded evidence.
+6. The `reviewer` verifies `R<n>` (or direct acceptance) ↔ test traceability in
+   `tests.md`, meaningful RED/GREEN and unchanged tests against the handoff
+   baseline, and no task is left `[ ]`; it approves or rejects with a verdict
+   file.
 7. **Pause.** The user reviews the uncommitted working tree and gives explicit
    approval.
 8. With approval: atomic commits → feature `done` → summary moved to
@@ -99,26 +123,22 @@ pending → [spec-author] → spec_ready → ⏸ HUMAN → in_progress
 
 Details: [`.agents/specs.md`](.agents/specs.md).
 
-## 6. Session close (bitácora protocol)
+## 6. Session close
 
 1. Run `./init.sh` — green.
-2. If the feature is complete: set `status: "done"` in `feature_list.json`
-   (only with reviewer approval and explicit user OK).
-3. Move the summary from `progress/current.md` to the end of
-   `progress/history.md`.
-4. Leave `progress/current.md` with only the template / next-step line.
-5. Commit atomically — **only with explicit user approval**. If the commit
-   fails, restore the previous `feature_list.json` state and do not close.
-6. Do not leave temporary files, debug prints or context-free TODOs.
+2. Update the docs affected by the change: this file, `README.md`, `.agents/*`
+   and the matching `templates/` files.
+3. Commit atomically — **only with explicit user approval**.
+4. Do not leave temporary files, debug prints or context-free TODOs.
 
 ## 7. If you are blocked
 
 - Re-read the relevant article in §8.
 - If a tool does not behave as expected, **do not invent a workaround**:
-  document the block in `progress/current.md` and stop the session.
-- If the block is in the spec, set the feature to `blocked` and write the reason
-  in `progress/spec_<name>.md` (spec-author) or `progress/impl_<name>.md`
-  (implementer).
+  report the block and stop the session.
+- In a target project, if the block is in the spec, set the feature to `blocked`
+  and write the reason in `progress/spec_<name>.md` (spec-author) or
+  `progress/impl_<name>.md` (implementer).
 
 ## 8. Documentation router
 
@@ -139,7 +159,7 @@ docs and in each feature's `acceptance` list.
 
 - **Default agent:** `leader` (configured in `opencode.json`). It orchestrates
   and does not edit application code.
-- **Subagents:** `spec-author`, `implementer` and `reviewer`; only the leader
+- **Subagents:** `spec-author`, `test-generator`, `implementer` and `reviewer`; only the leader
   (or the human) launches them.
 - **Commands:** `/next-feature` starts the next pending feature;
   `/close-session` runs the §6 protocol.
