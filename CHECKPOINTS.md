@@ -10,8 +10,8 @@ true for the current working tree, not that it was true at some point.
       `.agents/specs.md` exist. With `feature_queue: true` (target projects),
       `feature_list.json`, `progress/current.md` and `progress/history.md`
       also exist.
-- [ ] The five agents exist in `.opencode/agents/`: `leader`, `spec-author`, `test-generator`,
-      `implementer`, `reviewer`.
+- [ ] The six agents exist in `.opencode/agents/`: `leader`, `spec-author`,
+      `test-generator`, `implementer`, `reviewer`, `github-handler`.
 - [ ] The two commands exist in `.opencode/commands/`: `next-feature`,
       `close-session`.
 - [ ] `./init.sh` exits with code 0.
@@ -63,8 +63,10 @@ true for the current working tree, not that it was true at some point.
 - [ ] In a target project, `progress/history.md` has an entry for the session.
 - [ ] In a target project, `feature_list.json` reflects the real state.
 - [ ] Commits are atomic, conventional and made only with explicit user
-      approval.
+      approval, executed by `github-handler` from leader context.
 - [ ] The branch is correct; no push happened without explicit user approval.
+      Only `github-handler` ran state-changing git/gh commands, and it was
+      launched only with prior explicit user permission.
 - [ ] The working tree contains only the intended changes.
 
 ## C6 — Spec Driven Development
@@ -99,10 +101,11 @@ true for the current working tree, not that it was true at some point.
       recorded SHAs. No dirty/divergent/ambiguous state was bypassed or work lost.
 - [ ] Branch parent matches actual PR state, not ancestry alone: previous
       unmerged feature branch, or updated base after merge (including squash/rebase).
-- [ ] After authorized pushes, one PR per feature targets the previous unmerged
-      feature or base, includes epic/ordered PR links and verification context;
-      no aggregate epic PR. Remote head/base/state verified; after parent merge,
-      successor base reconciled/retargeted and diff checked before proceeding.
+- [ ] After authorized pushes, `github-handler` creates one PR per feature
+      targeting the previous unmerged feature or base, with epic/ordered PR links
+      and verification context; no aggregate epic PR. The leader verifies remote
+      head/base/state; after parent merge, the successor base is
+      reconciled/retargeted and its diff checked before proceeding.
 - [ ] Push/PR actions not yet authorized are explicitly pending, not fabricated;
       commit/push gates remain and no merge permission was inferred.
 

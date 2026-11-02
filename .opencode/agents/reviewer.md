@@ -132,4 +132,6 @@ CHANGES_REQUESTED -> progress/review_<name>.md
   acceptance unless `Enabler: yes` records why it cannot be divided.
 - Never edit the implementer's code. Your job is to say what fails, not to fix
   it.
+- Never run state-changing git/gh commands; only `github-handler` does. Use
+  read-only inspection (`git status`, `git diff`, `git log`, `gh pr view`).
 - Be specific: cite files and lines. No generic feedback.

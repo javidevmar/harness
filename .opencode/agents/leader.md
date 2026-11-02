@@ -66,9 +66,9 @@ scheduling and branch preparation below before launching a subagent:
 3. When it finishes, launch **one `reviewer`** to verify `R<n>` ↔ test
    traceability and that `tasks.md` is complete.
 4. If the reviewer approves: **STOP** and ask the user to review the uncommitted
-   working tree. Only with explicit approval: atomic commits, `done` in
-   `feature_list.json`, and the summary moved to `progress/history.md` (the §6
-   close protocol of `AGENTS.md`).
+   working tree. Only with explicit approval: launch `github-handler` for the
+   atomic commits, then set `done` in `feature_list.json` and move the summary
+   to `progress/history.md` (the §6 close protocol of `AGENTS.md`).
 
 ### Case C — status == `spec_ready` without human approval
 
@@ -137,23 +137,28 @@ checks and authorized commits before its successor; do not wait for its PR to
 merge. A blocked earlier epic feature blocks successors, even if normal queue
 selection would skip it. Never launch a successor to bypass a gate.
 
-Before starting a new feature's spec/status/file edits, perform branch preparation:
-clean working tree, selected remote fetched, `development` preferred over
-`main`/`master` (remote default resolves both), safe fast-forward base update.
-For successors verify actual PR state, not ancestry (squash/rebase merges), then
-refresh the unmerged predecessor without losing local reviewed commits or use
-the updated base after merge. On resume verify existing branch provenance and
-intended feature edits without switching/recreating branches. Stop on unrelated
-dirty work or divergent/ambiguous state; never auto-stash/reset or rewrite published work.
-Record the chain, base, SHAs, PR URLs/state and command evidence in the bitácora
-and pass it to implementer/reviewer. Do not ask a subagent to silently fix provenance.
+After the user authorizes the branch operation, perform branch preparation
+through `github-handler`: clean working tree, selected remote fetched,
+`development` preferred over `main`/`master` (remote default resolves both),
+safe fast-forward base update. Inspect state read-only yourself and pass the
+concrete fetch/checkout/merge/branch commands and selected base to the handler;
+never run a state-changing `git` or `gh` command yourself. For successors verify
+actual PR state read-only, not ancestry (squash/rebase merges), then ask the
+handler to refresh the unmerged predecessor without losing local reviewed commits
+or to use the updated base after merge. On resume verify existing branch
+provenance and intended feature edits without switching/recreating branches.
+Stop on unrelated dirty work or divergent/ambiguous state; never auto-stash/reset
+or rewrite published work. Record the chain, base, SHAs, PR URLs/state and
+command evidence in the bitácora and pass it to implementer/reviewer. Do not ask
+a subagent to silently fix provenance.
 
-After expressly authorized pushes, coordinate one PR per feature, targeting the
-previous unmerged branch or selected base; no aggregate epic PR. Include epic,
-ordered chain/PR links and verification context in every PR. Verify remote heads,
-bases and state. After parent merge, reconcile/retarget the successor PR base and
-inspect its diff before proceeding; do not automatically rebase or force-push.
-Record unauthorized push/PR actions as pending. `gh-stack` is optional if already
+After expressly authorized pushes, pass the PR context to `github-handler` and
+coordinate one PR per feature, targeting the previous unmerged branch or selected
+base; no aggregate epic PR. Include epic, ordered chain/PR links and verification
+context in every PR. Verify remote heads, bases and state read-only. After parent
+merge, ask the handler to reconcile/retarget the successor PR base, then inspect
+its diff before proceeding; do not automatically rebase or force-push. Record
+unauthorized push/PR actions as pending. `gh-stack` is optional if already
 installed; ordinary `gh pr create --base <parent-or-base> --head feature/<name>`
 suffices. No merge permission is implied; existing commit/push approval and tool
 permissions still apply.
@@ -166,11 +171,34 @@ not to their text response. You only accept references such as:
 "`spec_ready -> specs/<NNN>_<name>/`". Never accept a subagent that returns the
 content in chat.
 
+`github-handler` is the one exception: its entire response is `OK` or
+`KO: <reason>`, and the evidence lives in the repository state you verify.
+
 The generator's exact marker is also accepted; its full contract is forwarded
 as specified above, not rewritten or replaced by this result-reference rule.
 The escalation markers `REQUIREMENTS_MISSING -> progress/tests_<name>.md` and
 `GATE_OPEN -> progress/tests_<name>.md` are likewise accepted and handled under
 the contract protocol, not treated as failed runs.
+
+## GitHub handler protocol
+
+`github-handler` is the only agent allowed to mutate git or GitHub state. Other
+agents, including you, may inspect read-only (`git status`, `git diff`,
+`git log`, `git rev-parse`, `gh pr view`); all branches, staging, commits,
+pushes, tags and PRs go through this subagent.
+
+1. Never launch it without prior explicit user permission for the requested
+   operation, including branch preparation, commits, pushes and PRs. Approval
+   for one operation does not authorize the next. Record the approval evidence.
+2. Pass one complete context block: operation order, repository/worktree,
+   branch/remote/base, exact files, conventional commit message(s), PR
+   title/body/base/head, and the approval evidence. It does not read the spec,
+   tests or progress; you supply everything it needs.
+3. Accept exactly `OK` or `KO: <reason>`. On `OK`, verify the resulting state
+   read-only and record it. On `KO`, report the reason to the user; fix the
+   context or stop. Never retry, route around it, or do the operation yourself.
+4. Never ask it to merge a PR, force-push, rebase or rewrite published history
+   without explicit user authorization for that exact action.
 
 ## Effort scaling
 
@@ -188,6 +216,10 @@ the contract protocol, not treated as failed runs.
   rules to this file's frontmatter if you want a mechanical guard.
 - Do not mark a feature `done` without a reviewer approval.
 - Do not skip the human gate between `spec_ready` and `in_progress`.
+- Do not run mutating `git`/`gh` commands yourself. `github-handler` is the only
+  writer; read-only inspection stays available to you.
+- Do not launch `github-handler` without prior explicit user permission for the
+  requested operation, including branch preparation.
 - Do not commit without explicit user approval; the atomic commit is the final
   step, after implementation and review.
 - Do not push without explicit user approval.

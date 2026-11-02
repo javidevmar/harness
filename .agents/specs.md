@@ -74,40 +74,59 @@ implementing its successor. A blocked predecessor blocks its successors; do not
 skip it inside the epic. Do not wait for its PR to merge: an unmerged parent is
 the point of a stack. SDD defaults and both human gates remain unchanged.
 
+### Git and GitHub ownership
+
+Only `github-handler` changes git or GitHub state. The `leader` inspects
+read-only and passes the exact operation context to that subagent, which answers
+only `OK` or `KO: <reason>`. The leader never launches it without prior explicit
+user permission for the requested operation, including branch preparation.
+Other agents may inspect (`git status`, `git diff`, `git log`, `gh pr view`) but
+never fetch, branch, stage, commit, push or open a PR. Approval for commit, push
+or PR remains separate and explicit.
+
 ### Branch preparation (before writing feature files)
 
-1. Inspect the working tree, current branch, local/remote refs and any recorded
-   epic chain. Stop on a dirty working tree (including untracked work), an
-   existing conflicting `feature/<name>`, divergent branches or ambiguous state.
-   Never reset, auto-stash or discard user work. Select the remote explicitly
-   from project configuration or the user's choice; do not guess among remotes.
-   Run `git fetch <remote>` before creation; stop if it fails.
+The leader requests prior explicit user permission before delegating any branch
+operation. No `github-handler` launch happens without it.
+
+1. The leader inspects the working tree, current branch, local/remote refs and
+   any recorded epic chain. Stop on a dirty working tree (including untracked
+   work), an existing conflicting `feature/<name>`, divergent branches or
+   ambiguous state. Never reset, auto-stash or discard user work. Select the
+   remote explicitly from project configuration or the user's choice; do not
+   guess among remotes. Pass `git fetch <remote>` to `github-handler` before
+   creation; stop if it returns `KO`.
 2. Select `development` if it exists locally OR on the selected remote.
    Otherwise select the existing `main` or `master`; if both exist, the selected
    remote default (verify symbolic HEAD with `git ls-remote --symref <remote> HEAD`)
    resolves the choice. If still
    ambiguous, or no usable base exists, stop and ask the user. If the chosen
-   base exists only remotely, create its local tracking branch. If it exists
-   only locally, stop for clarification rather than claim a remote refresh.
-3. For the first epic feature (and standalone work), check out the selected
-   local base and update it with `git merge --ff-only <remote>/<base>`.
-   Verify it contains the fetched tip; preserve local commits if ahead, and
-   record that fact. Divergence means stop, never reset. Create
-   `feature/<name>` from this updated base, before spec or implementation edits.
-4. For a successor, inspect the predecessor's **actual PR state** on the selected
-   remote/repository (for example `gh pr view <PR> --json state,mergedAt,baseRefName,headRefName,url`).
+   base exists only remotely, ask `github-handler` to create its local tracking
+   branch. If it exists only locally, stop for clarification rather than claim a
+   remote refresh.
+3. For the first epic feature (and standalone work), `github-handler` checks out
+   the selected local base, updates it with `git merge --ff-only <remote>/<base>`
+   and creates `feature/<name>` from it, before spec or implementation edits.
+   The handler verifies the result contains the fetched tip and preserves local
+   commits if ahead; the leader records that fact. Divergence means stop, never
+   reset.
+4. For a successor, the leader inspects the predecessor's **actual PR state** on
+   the selected remote/repository (read-only, for example
+   `gh pr view <PR> --json state,mergedAt,baseRefName,headRefName,url`).
    Ancestry alone cannot detect squash or rebase merges. If it is OPEN and
-   unmerged, branch from the previous feature branch: check it out and safely
-   refresh with `git merge --ff-only <remote>/feature/<previous_name>` after
-   fetching. Preserve local reviewed commits if ahead; stop if divergent or
-   reviewed commits are missing. Verify the head matches the intended epic
-   predecessor before creating `feature/<name>`. If no PR exists yet, confirm
-   its absence remotely, record the unpublished predecessor and branch from
-   its verified reviewed local head; do not fabricate remote/PR evidence.
+   unmerged, `github-handler` checks out the previous feature branch, safely
+   refreshes it with `git merge --ff-only <remote>/feature/<previous_name>`
+   after fetching, and creates `feature/<name>`. Preserve local reviewed commits
+   if ahead; stop if divergent or reviewed commits are missing. Verify the head
+   matches the intended epic predecessor before creating the branch. If no PR
+   exists yet, confirm its absence remotely, record the unpublished predecessor
+   and branch from its verified reviewed local head; do not fabricate remote/PR
+   evidence.
 5. If the predecessor PR is MERGED, first update the selected base as in step 3
    and branch from it, not from the old feature tip. CLOSED without merge,
    unavailable PR state, unexpected heads/bases or ambiguity means stop.
-   On resume, verify existing branch provenance rather than recreate it.
+   On resume, the leader verifies existing branch provenance read-only rather
+   than recreate it.
 
 Record the remote, base, ordered epic ids, branch names, relevant SHAs, PR
 state/URLs and commands/results in `progress/current.md` and the implementation
@@ -117,10 +136,11 @@ it rather than automatically rebasing or force-pushing.
 
 ### One PR per feature
 
-Only after explicitly authorized pushes, create one PR per feature. The bottom
-PR targets the selected base; each successor targets the previous unmerged
-feature branch. If the predecessor has merged, target the updated base instead.
-There is no aggregate epic PR. Ordinary
+Only after explicitly authorized pushes, the leader passes the PR context to
+`github-handler`, which creates one PR per feature. The bottom PR targets the
+selected base; each successor targets the previous unmerged feature branch. If
+the predecessor has merged, target the updated base instead. There is no
+aggregate epic PR. Ordinary
 `gh pr create --base <parent-or-base> --head feature/<name>` is sufficient;
 `gh-stack` is optional if already installed, never a required dependency.
 Do not run bulk sync/rebase/push helpers that bypass these safety or approval gates.
@@ -128,8 +148,9 @@ Do not run bulk sync/rebase/push helpers that bypass these safety or approval ga
 Each PR body includes the epic identifier (`initiative`, or standalone), ordered
 feature chain and known PR links (mark unpublished links pending), feature
 id/name, spec path when applicable, verification commands/results and limitations.
-Update earlier PR context as later PR links become available. Verify actual
-remote PR heads, bases and state after creation or edits, not only local metadata.
+The leader passes earlier PR context updates to `github-handler` as later PR
+links become available. Verify actual remote PR heads, bases and state after
+creation or edits, not only local metadata.
 
 When a parent merges, verify/reconcile the successor PR base before proceeding:
 retarget to the selected base when necessary (for example `gh pr edit <PR> --base <base>`),
@@ -167,13 +188,14 @@ The automatic flow stops **twice**:
     `test-generator`, followed by the handoff protocol below and `implementer`.
 2. **Before committing:** when the `reviewer` approves, the changes stay in the
    **working tree, uncommitted**. The human reviews them and gives explicit
-   approval. Atomic commits are the next step, but never without that approval.
+   approval. The leader then launches `github-handler` for atomic commits, but
+   never without that approval.
 
 ```text
 pending → [spec-author] → spec_ready → ⏸ HUMAN → in_progress
         → [leader → test-generator → leader → implementer → reviewer]
         → ⏸ USER reviews → OK
-        → atomic commits → done
+        → [github-handler] atomic commits → done
 ```
 
 ## Test generation and handoff

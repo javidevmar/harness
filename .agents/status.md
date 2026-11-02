@@ -1,7 +1,7 @@
 # Status and roadmap
 
 Context for AI agents. General index: [`../AGENTS.md`](../AGENTS.md). Updated:
-2026-11-01.
+2026-11-02.
 
 `feature_list.json` is the source of truth for the queue in target projects;
 this page is a snapshot for orientation. This source repo runs
@@ -13,8 +13,9 @@ this page is a snapshot for orientation. This source repo runs
   (`.agents/specs.md`, `architecture.md`, `conventions.md`, `style.md`,
   `environment.md`).
 - OpenCode agents (`leader`, `spec-author`, `test-generator`, `implementer`,
-  `reviewer`) and
-  two commands (`/next-feature`, `/close-session`).
+  `reviewer`, `github-handler`) and two commands (`/next-feature`,
+  `/close-session`). `github-handler` is the sole git/gh mutator, runs on
+  DeepSeek V4.1 Flash low reasoning and returns only `OK` or `KO: <reason>`.
 - Feature queue, EARS spec template, bitácora (`progress/current.md` +
   `progress/history.md`) and `CHECKPOINTS.md`.
 - Generic `init.sh` + `bin/validate.py`: structural validation and configurable
@@ -28,9 +29,8 @@ this page is a snapshot for orientation. This source repo runs
 
 ## In progress
 
-- Feature 8: fifth agent `test-generator`, exclusive test ownership and full
-  RED/contract/GREEN handoff. Implementation awaiting review; queue remains
-  authoritative. Feature 4/7 work is paused for user review; 5/6 remain pending.
+- No active feature. The harness source edits assets directly
+  (`feature_queue: false`); test-generator integration is shipped.
 
 ## Next
 

@@ -14,5 +14,6 @@ With approval, close the session following the §6 protocol of `AGENTS.md`:
    approval and user OK).
 3. Move the summary from `progress/current.md` to `progress/history.md`.
 4. Leave `progress/current.md` with only the template / next step.
-5. Commit atomically only with explicit user approval. Never push without
-   explicit approval.
+5. Launch `github-handler` to commit atomically only with prior explicit user
+   approval. Never push without explicit approval. Accept only `OK` or
+   `KO: <reason>` from it.

@@ -28,6 +28,8 @@ over a new style guide.
 
 ## Commits
 
+- Git/GitHub mutations are executed only by `github-handler`, from leader
+  context after explicit approval.
 - Conventional commits, imperative mood, English: TODO if different.
 - One purpose per commit.
 - Body explains *why* when the subject is not enough.

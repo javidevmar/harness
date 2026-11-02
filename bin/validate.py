@@ -174,6 +174,7 @@ def check_required_files(root: Path, config: dict[str, Any], report: Report) -> 
         ".opencode/agents/test-generator.md",
         ".opencode/agents/implementer.md",
         ".opencode/agents/reviewer.md",
+        ".opencode/agents/github-handler.md",
         ".opencode/commands/next-feature.md",
         ".opencode/commands/close-session.md",
         f"{specs}/_template/requirements.md",

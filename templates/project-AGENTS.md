@@ -30,7 +30,7 @@ repository.
 | `CHECKPOINTS.md` | Objective criteria for a correct final state. |
 | `harness.config.json` | Project adapter: paths, setup, checks, gates, protected paths. |
 | `init.sh` | Executable verification: harness + feature queue + specs + project checks. |
-| `.opencode/agents/` | `leader`, `spec-author`, `test-generator`, `implementer`, `reviewer`. |
+| `.opencode/agents/` | `leader`, `spec-author`, `test-generator`, `implementer`, `reviewer`, `github-handler`. |
 | `.opencode/commands/` | `/next-feature`, `/close-session`. |
 
 ## 2. Before starting (mandatory)
@@ -59,8 +59,17 @@ repository.
   slice contract and the exception live in [`.agents/specs.md`](.agents/specs.md).
 - **Do not skip the human gates.** The leader stops at `spec_ready` and again
   before commits.
+- **Git and GitHub mutations belong to `github-handler`.** Only it may create
+  branches, stage, commit, push, tag or open/edit PRs. Other agents may inspect
+  read-only (`git status`, `git diff`, `git log`, `gh pr view`); the leader
+  passes the full context and accepts only `OK` or `KO: <reason>`. The leader
+  never launches it without prior explicit user permission for the requested
+  operation, including branch preparation. Merges, force-pushes and history
+  rewrites require explicit user authorization for that exact action and are
+  never implied by commit/push approval.
 - **Do not commit without explicit user approval.** The atomic commit is the
-  final step, after implementation, review and user review of the working tree.
+  final step, after implementation, review and user review of the working tree;
+  the leader executes it through `github-handler`.
 - **Do not push without explicit user approval.**
 - **Tests belong exclusively to `test-generator`.** Only it edits tests,
   fixtures, snapshots, test assets, assertions, expected outputs and the test
@@ -89,7 +98,7 @@ repository.
 pending → [spec-author] → spec_ready → ⏸ HUMAN → in_progress
         → [leader → test-generator → leader → implementer → reviewer]
         → ⏸ USER reviews → OK
-        → atomic commits → done
+        → [github-handler] atomic commits → done
 ```
 
 1. The `leader` finds the first `pending` feature with `sdd: true`.
@@ -110,8 +119,8 @@ pending → [spec-author] → spec_ready → ⏸ HUMAN → in_progress
    file.
 7. **Pause.** The user reviews the uncommitted working tree and gives explicit
    approval.
-8. With approval: atomic commits → feature `done` → summary moved to
-   `progress/history.md`.
+8. With approval: the leader launches `github-handler` for atomic commits →
+   feature `done` → summary moved to `progress/history.md`.
 
 Details: [`.agents/specs.md`](.agents/specs.md).
 
@@ -123,8 +132,9 @@ Details: [`.agents/specs.md`](.agents/specs.md).
 3. Move the summary from `progress/current.md` to the end of
    `progress/history.md`.
 4. Leave `progress/current.md` with only the template / next-step line.
-5. Commit atomically — **only with explicit user approval**. If the commit
-   fails, restore the previous `feature_list.json` state and do not close.
+5. Commit atomically through `github-handler` — **only with explicit user
+   approval**. If the commit fails, restore the previous `feature_list.json`
+   state and do not close.
 6. Do not leave temporary files, debug prints or context-free TODOs.
 
 ## 6. If you are blocked
@@ -156,8 +166,11 @@ component) and route them here. Keep them consistent with this file.
 
 - **Default agent:** `leader` (configured in `opencode.json`). It orchestrates
   and does not edit application code.
-- **Subagents:** `spec-author`, `test-generator`, `implementer` and `reviewer`; only the leader
-  (or the human) launches them.
+- **Subagents:** `spec-author`, `test-generator`, `implementer`, `reviewer` and
+  `github-handler`; only the leader (or the human) launches them. The
+  `github-handler` is the sole mutator of git/gh state: the leader launches it
+  only with prior explicit user permission, passes the approved context and
+  accepts only `OK` or `KO: <reason>`.
 - **Commands:** `/next-feature` starts the next pending feature;
   `/close-session` runs the §5 protocol.
 - **Skills:** put project-specific skills in `.agents/skills/`; the harness does

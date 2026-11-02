@@ -10,7 +10,8 @@ Implement the next pending feature following the SDD flow in `AGENTS.md` and
   Apply `.agents/specs.md#epics-and-stacked-prs` before generating files: same
   `initiative` means one sequential epic, blocked predecessors are not skipped,
   review/user gates finish before successors, but PR merge need not. The leader
-  performs safe branch preparation first; never generate later specs in parallel.
+  directs safe branch preparation through `github-handler` only after the user
+  authorizes that branch operation; never generate later specs in parallel.
 - If an SDD feature is `pending`: launch the `spec-author` and stop so the human
   can approve the spec.
 - If the feature is `spec_ready`: do not touch code. Remind the human to review

@@ -68,6 +68,10 @@ harness defaults.
 
 ## Git
 
+- Only `github-handler` executes state-changing git/gh commands. Other agents
+  inspect read-only; the leader supplies the approved context and accepts only
+  `OK` or `KO: <reason>` from it. Never launch it without prior explicit user
+  permission, including branch preparation.
 - Conventional commits, atomic, English: TODO if different.
 - Commit only with explicit user approval; never push without approval.
 - Branch per feature: `feature/<name>`.

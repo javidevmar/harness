@@ -12,9 +12,10 @@ adapter (`harness.config.json`) supplies the verification commands.
 - **A constitution** — `AGENTS.md` plus the `.agents/*.md` articles. Every
   agent reads the same rules, and any request that conflicts with them must be
   surfaced as an amendment.
-- **Five agents** — `leader` (orchestrates), `spec-author` (writes the spec),
+- **Six agents** — `leader` (orchestrates), `spec-author` (writes the spec),
   `test-generator` (exclusively writes tests/assets and records RED),
-  `implementer` (production to GREEN), `reviewer` (read-only verdict).
+  `implementer` (production to GREEN), `reviewer` (read-only verdict) and
+  `github-handler` (the only git/gh mutator; returns only OK or KO).
 - **A feature queue** — `feature_list.json`, one feature at a time, with the
   states `pending → spec_ready → in_progress → done` (or `blocked`).
 - **An SDD package per feature** — `specs/<NNN>_<name>/{requirements,design,tasks,tests}.md`
@@ -80,7 +81,7 @@ target-repo/
 ├── harness.config.json       # project adapter: checks, paths, gates
 ├── feature_list.json         # work queue (project-owned)
 ├── init.sh                   # executable gate (shared)
-├── opencode.json             # default_agent: leader
+├── opencode.json             # default_agent: leader; git/gh mutation guard
 ├── .agents/
 │   ├── specs.md              # SDD process (shared)
 │   ├── architecture.md       # fill this in
@@ -93,7 +94,7 @@ target-repo/
 │   ├── bin/validate.py
 │   └── schema/               # JSON schemas for the harness files
 ├── .opencode/
-│   ├── agents/               # leader, spec-author, test-generator, implementer, reviewer
+│   ├── agents/               # leader, spec-author, test-generator, implementer, reviewer, github-handler
 │   └── commands/             # /next-feature, /close-session
 ├── progress/
 │   ├── current.md            # live session log
@@ -118,12 +119,14 @@ in_progress
 ⏸ USER reviews the uncommitted working tree
   │  OK
   ▼
-atomic commits → done → bitácora
+github-handler: atomic commits → done → bitácora
 ```
 
 The leader stops at both gates. It never launches the implementer from
-`pending` or `spec_ready`, and it never commits or pushes without explicit user
-approval.
+`pending` or `spec_ready`, and it never mutates git or GitHub state itself.
+Only `github-handler` may commit, push or open PRs, and only after explicit user
+approval; the leader passes the complete approved context and accepts exactly
+`OK` or `KO: <reason>`.
 
 After approved scope, test-generator writes tests and meaningful RED, plus
 `specs/<NNN>_<name>/tests.md` (requirement/task → tests) for SDD work, then
@@ -141,6 +144,22 @@ and `GATE_OPEN` escalations reach the leader, which clarifies or waits; nobody
 invents requirements or bypasses gates. Production defects
 return to implementer. Docs-only work may declare explicitly approved N/A, never
 invent RED. See [test handoff](.agents/specs.md#test-generation-and-handoff).
+
+## Git and GitHub operations
+
+Only `github-handler` may change git or GitHub state. The leader never launches
+it without prior explicit user permission for the requested operation,
+including branch preparation. It inspects read-only, passes one complete
+context block (operation order, worktree, branch/remote/base, files, commit
+message, PR fields and the approval evidence), and accepts exactly `OK` or
+`KO: <reason>`. The subagent runs on `opencode-go/deepseek-v4.1-flash#low`,
+never edits files or runs tests, and never merges, force-pushes or rewrites
+history without explicit authorization.
+
+Global rules in `opencode.json` deny mutating `git`/`gh` commands to every other
+agent while keeping read-only inspection (`git status`, `git diff`,
+`gh pr view`) available. Shell is not a sandbox; the handler prompt is the
+second gate. Never route around a `KO`.
 
 ## Feature lifecycle
 
@@ -204,9 +223,10 @@ from the safely refreshed previous branch while unmerged, preserving local
 reviewed commits; after merge, use the updated base. Check actual PR state, not
 ancestry alone: squash/rebase merges do not preserve the original ancestry.
 
-After expressly authorized pushes, the bottom PR targets the base and later PRs
-target the previous unmerged feature branch. Each body identifies the epic,
-ordered feature chain/PR links, spec when applicable and verification context.
+After expressly authorized pushes, `github-handler` creates the PRs: the bottom
+PR targets the base and later PRs target the previous unmerged feature branch.
+Each body identifies the epic, ordered feature chain/PR links, spec when
+applicable and verification context.
 When a parent merges, verify/reconcile the successor's remote PR base (retarget
 when needed) and inspect the diff before proceeding. Never silently rewrite
 published work. Commit/push approval remains required; no merge permission is
@@ -300,6 +320,14 @@ the matching constitution, testing ownership and task-allocation templates.
 New installs receive them directly; no config/schema migration or SDD default
 change is needed. Then run the target's `./init.sh`.
 
+For the github-handler update, `harness sync <target>` installs/syncs the new
+shared `.opencode/agents/github-handler.md` and refreshes the shared process
+docs and checkpoints. `opencode.json`, `AGENTS.md` and
+`.agents/{conventions,style}.md` are project-owned: manually merge the global
+git/gh deny/read-only rules and the git-ownership rule. Without that merge
+other agents keep their previous permissions even though the handler exists.
+Then run the target's `./init.sh`.
+
 Agent frontmatter allow/deny rules cover conventional test locations only
 (`tests/`, `test/`, colocated `*.test.*`/`*.spec.*`/`test_*.py`, fixtures,
 snapshots, test-assets and this harness's `bin/selftest.py`). During installation,
@@ -322,12 +350,13 @@ project-local tailored copies/configuration rather than editing through links).
   `--with data-model,data-sources`. For a large component, copy
   `templates/component-AGENTS.md` to `<component>/AGENTS.md` and route it from
   the root constitution.
-- **Agents** — the five prompts live in `.opencode/agents/`. Add deny rules for
+- **Agents** — the six prompts live in `.opencode/agents/`. Add deny rules for
   your source tree to the leader frontmatter if you want a mechanical guard;
   the prompts already treat `agents.protected_paths` as read-only. The
-  spec-author is locked to spec/state artifacts, reviewer to its verdict, and
-  test-generator to conventional tests/assets plus its handoff. Tailor test
-  frontmatter as described above; implementer never edits tests at any location.
+  spec-author is locked to spec/state artifacts, reviewer to its verdict,
+  test-generator to conventional tests/assets plus its handoff, and
+  github-handler to git/gh with no file edits. Tailor test frontmatter as
+  described above; implementer never edits tests at any location.
 - **Checks** — put the real commands in `harness.config.json`; keep `init.sh`
   generic.
 
@@ -358,7 +387,9 @@ project-local tailored copies/configuration rather than editing through links).
    before the implementer starts.
 3. **Separate test ownership.** Generator RED, leader full handoff, implementer
    minimum GREEN; tests are tasks, not an afterthought.
-4. **Results in files, not chat.** Subagents return one line with a path.
+4. **Results in files, not chat.** Subagents return one line with a path;
+   `github-handler` returns only `OK` or `KO: <reason>` and the leader verifies
+   the repository state.
 5. **The bitácora is written while working.** `progress/current.md` is not a
    post-hoc summary.
 6. **Two human gates.** Spec approval and working-tree approval.
@@ -374,6 +405,7 @@ project-local tailored copies/configuration rather than editing through links).
 - Python 3.10+ (stdlib only)
 - Bash
 - Git
+- GitHub CLI (`gh`) for PR operations
 - OpenCode (optional; the `AGENTS.md` constitution works with any agent runner,
   but the agent and command files are OpenCode-flavored)
 - macOS or Linux for link mode (Windows users should use vendor mode)

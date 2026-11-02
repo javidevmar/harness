@@ -143,8 +143,9 @@ authorized `sdd: false` direct source work. Never generate a spec for that excep
 - If a tool fails unexpectedly, do not improvise a workaround. Stop, record it
   in `progress/current.md` as `blocked`, and end the session.
 - Do not commit on your own: deliver the changes in the working tree, with green
-  tests. The atomic commit is the final step (after the reviewer and explicit
-  user approval). Never push.
+  tests. The atomic commit is the final step, executed by `github-handler` after
+  the reviewer and explicit user approval. Never push or run other state-changing
+  git/gh commands.
 
 ## Communication with the leader
 

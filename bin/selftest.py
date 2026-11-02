@@ -8,6 +8,8 @@ Covers:
 - strict mode: a project with no checks cannot pass --strict.
 - epic workflow: installed policy, role/template parity and optional initiative.
 - test-generator: fifth-agent install, missing-file validation, sync and ownership.
+- github-handler: sixth-agent install, low-reasoning model, OK/KO contract and
+  the global git/gh mutation guard.
 """
 
 from __future__ import annotations
@@ -173,7 +175,8 @@ def assert_test_generator_install(target: Path, mode: str) -> None:
     assert re.search(r"^mode:\s*subagent\s*$", agent.read_text(), re.MULTILINE)
     assert {path.stem for path in agent.parent.glob("*.md")} == {
         "leader", "spec-author", "test-generator", "implementer", "reviewer",
-    }, "target must ship all five agents"
+        "github-handler",
+    }, "target must ship all six agents"
     command = [sys.executable, str(target / ".harness/bin/validate.py"), str(target)]
     must_run(command)
     agent.unlink()  # Never unlink via .harness or resolve the target symlink first.
@@ -184,7 +187,7 @@ def assert_test_generator_install(target: Path, mode: str) -> None:
     assert separator and "harness not ready (1 failure(s)," in summary, missing.stdout
     assert (ROOT / relative).read_bytes() == source, "source agent was modified"
     must_run([sys.executable, str(HARNESS), "sync", str(target)])
-    assert agent.read_bytes() == source, "sync must restore the fifth agent"
+    assert agent.read_bytes() == source, "sync must restore the sixth agent"
     assert agent.is_symlink() == (mode == "link"), "sync changed install mode"
     must_run(command)
     must_run([sys.executable, str(HARNESS), "doctor", str(target)])
@@ -205,7 +208,7 @@ def assert_test_generator_workflow(target: Path) -> None:
         ),
         ".opencode/agents/reviewer.md": ("test-generator", "unchanged", "RED", "GREEN", "tests.md"),
         "AGENTS.md": ("test-generator", "THIS IS THE TESTS"),
-        "CHECKPOINTS.md": ("five agents", "test-generator", "RED", "tests.md"),
+        "CHECKPOINTS.md": ("six agents", "test-generator", "RED", "tests.md"),
         ".agents/conventions.md": ("test-generator",),
         ".opencode/commands/next-feature.md": ("test-generator",),
     }
@@ -220,7 +223,7 @@ def assert_test_generator_workflow(target: Path) -> None:
     )
     assert re.search(flow, process), "missing canonical five-agent handoff flow"
     readme = " ".join((ROOT / "README.md").read_text().lower().split())
-    for phrase in ("five agents", "test-generator", "frontmatter", "project-owned", "manual"):
+    for phrase in ("six agents", "test-generator", "frontmatter", "project-owned", "manual"):
         assert phrase in readme, f"README.md: missing migration/tailoring rule: {phrase}"
 
     # Existing frontmatter uses ordered action/resource/effect rules; no YAML dependency.
@@ -276,6 +279,58 @@ def assert_test_generator_blockers(target: Path) -> None:
             assert phrase in text, f"{relative}: missing stop-rule parity: {phrase}"
 
 
+def assert_github_handler(target: Path, mode: str) -> None:
+    """Check the sixth agent, its low-reasoning model and the git/gh guard."""
+    relative = ".opencode/agents/github-handler.md"
+    assert_file(target, relative)
+    agent = target / relative
+    source = (ROOT / relative).read_bytes()
+    assert agent.read_bytes() == source, "github-handler must be a shared asset"
+    assert agent.is_symlink() == (mode == "link"), "wrong github-handler install mode"
+    text = agent.read_text(encoding="utf-8")
+    assert re.search(r"^mode:\s*subagent\s*$", text, re.MULTILINE)
+    assert "model: opencode-go/deepseek-v4.1-flash#low" in text
+    for phrase in ("only agent", "leader", "OK", "KO: <one-line reason>"):
+        assert phrase in text, f"github-handler: missing {phrase}"
+    for relative in (
+        ".opencode/agents/github-handler.md",
+        ".opencode/agents/leader.md",
+        ".agents/specs.md",
+        "AGENTS.md",
+    ):
+        for root in (ROOT, target):
+            normalized = " ".join(
+                (root / relative).read_text(encoding="utf-8").lower().split()
+            )
+            assert "prior explicit user permission" in normalized, (
+                f"{relative}: missing launch-permission rule"
+            )
+    assert {path.stem for path in agent.parent.glob("*.md")} == {
+        "leader", "spec-author", "test-generator", "implementer", "reviewer",
+        "github-handler",
+    }, "target must ship all six agents"
+
+    frontmatter = text.split("---", 2)[1]
+    for command in ("git", "gh"):
+        assert re.search(
+            rf'- action: shell\s+resource: "{command} \*"\s+effect: allow',
+            frontmatter,
+        ), f"github-handler must be allowed to run {command}"
+
+    wanted = {
+        ("shell", "git *", "deny"),
+        ("shell", "gh *", "deny"),
+        ("shell", "git status *", "allow"),
+        ("shell", "gh pr view *", "allow"),
+    }
+    for root in (ROOT, target):
+        rules = json.loads((root / "opencode.json").read_text(encoding="utf-8"))[
+            "permissions"
+        ]
+        actual = {(rule["action"], rule["resource"], rule["effect"]) for rule in rules}
+        assert wanted <= actual, f"{root}/opencode.json: missing git/gh guard rules"
+
+
 def main() -> int:
     sys.path.insert(0, str(ROOT / "bin"))
     from validate import referenced_requirements
@@ -322,6 +377,7 @@ def main() -> int:
             ".opencode/agents/spec-author.md",
             ".opencode/agents/implementer.md",
             ".opencode/agents/reviewer.md",
+            ".opencode/agents/github-handler.md",
             ".opencode/commands/next-feature.md",
             ".opencode/commands/close-session.md",
             "progress/current.md",
@@ -338,6 +394,7 @@ def main() -> int:
         assert_test_generator_install(vendor, "vendor")
         assert_test_generator_workflow(vendor)
         assert_test_generator_blockers(vendor)
+        assert_github_handler(vendor, "vendor")
         assert validate(vendor).returncode == 0, "vendor install should validate"
 
         # 2. The SDD gate rejects a missing spec and accepts a present spec.
@@ -425,6 +482,7 @@ def main() -> int:
         assert_test_generator_install(linked, "link")
         assert_test_generator_workflow(linked)
         assert_test_generator_blockers(linked)
+        assert_github_handler(linked, "link")
         must_fail(
             [
                 sys.executable,
@@ -470,7 +528,10 @@ def main() -> int:
         )
         must_run([sys.executable, str(HARNESS), "doctor", str(linked)])
 
-    print("selftest: OK (vendor + link + SDD gate + strict mode + epic workflow + test-generator)")
+    print(
+        "selftest: OK (vendor + link + SDD gate + strict mode + epic workflow "
+        "+ test-generator + github-handler)"
+    )
     return 0
 
 

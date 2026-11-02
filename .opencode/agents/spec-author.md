@@ -45,7 +45,8 @@ followed by the feature `name`:
    and authorized commits must be complete, but PR merge is not required.
    Follow `.agents/specs.md#epics-and-stacked-prs`: no parallel spec/task/feature
    generation and no later epic spec in advance. Stop on a blocked predecessor
-   or missing branch-preparation evidence; branch operations belong to leader.
+   or missing branch-preparation evidence; branch operations belong to the
+   leader through `github-handler`.
    Create the
    `specs/<NNN>_<name>/` folder if it does not exist. The design context lives
    in the topic docs and in the feature's `acceptance` list: read them before

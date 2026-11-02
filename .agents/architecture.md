@@ -27,7 +27,7 @@ build commands.
 | `AGENTS.md` | Constitution and documentation router. |
 | `.agents/specs.md` | SDD process: states, EARS, gates, traceability. |
 | `.agents/architecture.md`, `conventions.md`, `style.md`, `environment.md`, `status.md` | Topic docs; project facts or harness maintenance facts. |
-| `.opencode/agents/*.md` | Five agents: leader, spec-author, test-generator, implementer, reviewer. |
+| `.opencode/agents/*.md` | Six agents: leader, spec-author, test-generator, implementer, reviewer, github-handler. |
 | `.opencode/commands/*.md` | Session entry points. |
 | `feature_list.json` (target) | Work queue and feature metadata. |
 | `specs/<NNN>_<name>/` (target) | Requirements, design, tasks and the tests table for one feature. |
@@ -77,6 +77,9 @@ specs/<NNN>_<name>/  ──approved──▶  generator RED → leader handoff �
                      ▼
           progress/impl_<name>.md
           progress/review_<name>.md
+                     │
+                     ▼
+          github-handler: commit/push/PR
                      │
                      ▼
           progress/history.md + done
@@ -132,6 +135,10 @@ specs/<NNN>_<name>/  ──approved──▶  generator RED → leader handoff �
 - **Exclusive test ownership.** Only test-generator edits tests/assets/handoff;
   implementer changes production only. Conventional edit rules are not a shell
   sandbox; see [test handoff](specs.md#test-generation-and-handoff).
+- **Exclusive git/gh mutation.** Only `github-handler` changes branches, commits,
+  pushes or PRs; every other agent is limited to read-only inspection. The
+  leader supplies the approved context and accepts only `OK` or `KO: <reason>`.
+  Shell is not sandboxed; the global `opencode.json` deny rules are a guardrail.
 - **Fail closed.** A missing spec, an invalid status or a red required check
   exits non-zero.
 
@@ -140,6 +147,7 @@ specs/<NNN>_<name>/  ──approved──▶  generator RED → leader handoff �
 - Python 3.10+ standard library.
 - Bash.
 - Git.
+- GitHub CLI (`gh`) for PR operations.
 - OpenCode for the agent/command integration (optional for the constitution).
 
 ## Decisions

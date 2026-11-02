@@ -57,6 +57,8 @@ conventions are in [`conventions.md`](conventions.md).
 
 ## Commits
 
+- Git/GitHub mutations are executed only by `github-handler`, from leader
+  context after explicit approval.
 - Conventional commits, English, imperative mood.
 - One purpose per commit.
 - Body explains *why* when the subject is not enough.

@@ -39,7 +39,7 @@ corresponding document in the same change.
 | [`bin/harness`](bin/harness) | Installer/linker/sync/doctor for target repositories. |
 | [`bin/validate.py`](bin/validate.py) | Harness validator and check runner. |
 | [`bin/selftest.py`](bin/selftest.py) | One runnable check for the harness itself. |
-| [`.opencode/agents/`](.opencode/agents/) | `leader`, `spec-author`, `test-generator`, `implementer`, `reviewer`. |
+| [`.opencode/agents/`](.opencode/agents/) | `leader`, `spec-author`, `test-generator`, `implementer`, `reviewer`, `github-handler`. |
 | [`.opencode/commands/`](.opencode/commands/) | `/next-feature`, `/close-session`. |
 | [`templates/`](templates/) | Project-owned files rendered into target repos. |
 | [`schema/`](schema/) | JSON schemas for the harness files. |
@@ -62,8 +62,17 @@ corresponding document in the same change.
   increment whose acceptance is observable behavior, not layer completion.
   Indivisible work ships as one feature with the reason in `design.md`. The
   slice contract and the exception live in [`.agents/specs.md`](.agents/specs.md).
+- **Git and GitHub mutations belong to `github-handler`.** Only it may create
+  branches, stage, commit, push, tag or open/edit PRs. Other agents may inspect
+  read-only (`git status`, `git diff`, `git log`, `gh pr view`); the leader
+  passes the full context and accepts only `OK` or `KO: <reason>`. The leader
+  never launches it without prior explicit user permission for the requested
+  operation, including branch preparation. Merges, force-pushes and history
+  rewrites require explicit user authorization for that exact action and are
+  never implied by commit/push approval.
 - **Do not commit without explicit user approval.** The atomic commit is the
-  final step, after implementation, review and user review of the working tree.
+  final step, after implementation, review and user review of the working tree;
+  the leader executes it through `github-handler`.
 - **Do not push without explicit user approval.**
 - **Tests belong exclusively to `test-generator`.** Only it edits tests,
   fixtures, snapshots, test assets, assertions, expected outputs and the test
@@ -93,7 +102,7 @@ corresponding document in the same change.
 pending → [spec-author] → spec_ready → ⏸ HUMAN → in_progress
         → [leader → test-generator → leader → implementer → reviewer]
         → ⏸ USER reviews → OK
-        → atomic commits → done
+        → [github-handler] atomic commits → done
 ```
 
 This flow ships to target projects (`feature_queue: true`). This source repo
@@ -118,8 +127,8 @@ has no queue (`feature_queue: false`) and edits harness assets directly; keep
    file.
 7. **Pause.** The user reviews the uncommitted working tree and gives explicit
    approval.
-8. With approval: atomic commits → feature `done` → summary moved to
-   `progress/history.md`.
+8. With approval: the leader launches `github-handler` for atomic commits →
+   feature `done` → summary moved to `progress/history.md`.
 
 Details: [`.agents/specs.md`](.agents/specs.md).
 
@@ -128,7 +137,8 @@ Details: [`.agents/specs.md`](.agents/specs.md).
 1. Run `./init.sh` — green.
 2. Update the docs affected by the change: this file, `README.md`, `.agents/*`
    and the matching `templates/` files.
-3. Commit atomically — **only with explicit user approval**.
+3. Commit atomically through `github-handler` — **only with explicit user
+   approval**.
 4. Do not leave temporary files, debug prints or context-free TODOs.
 
 ## 7. If you are blocked
@@ -159,8 +169,11 @@ docs and in each feature's `acceptance` list.
 
 - **Default agent:** `leader` (configured in `opencode.json`). It orchestrates
   and does not edit application code.
-- **Subagents:** `spec-author`, `test-generator`, `implementer` and `reviewer`; only the leader
-  (or the human) launches them.
+- **Subagents:** `spec-author`, `test-generator`, `implementer`, `reviewer` and
+  `github-handler`; only the leader (or the human) launches them. The
+  `github-handler` is the sole mutator of git/gh state: the leader launches it
+  only with prior explicit user permission, passes the approved context and
+  accepts only `OK` or `KO: <reason>`.
 - **Commands:** `/next-feature` starts the next pending feature;
   `/close-session` runs the §6 protocol.
 - **Skills:** the harness does not vendor third-party skills. Put
