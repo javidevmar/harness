@@ -5,9 +5,6 @@ permissions:
   - action: edit
     resource: ".harness/**"
     effect: deny
-  - action: shell
-    resource: "git push*"
-    effect: deny
 ---
 
 # Leader agent (orchestrator)
