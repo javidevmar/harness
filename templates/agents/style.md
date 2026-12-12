@@ -40,7 +40,8 @@ over a new style guide.
 - `feature/<name>` from the safely updated selected base; see
   [epics and stacked PRs](../.agents/specs.md#epics-and-stacked-prs).
 - One feature per branch.
-- Stacked features: branch from and target the previous unmerged feature branch;
-  after merge, use the updated base. One PR per feature, no aggregate epic PR.
+- Stacked features: one linear `gh stack`, one layer per feature; branch from
+  and target the previous unmerged feature branch, and after merge use the
+  updated base. One PR per feature, no aggregate epic PR.
 - PR description: epic (`initiative`), ordered chain/PR links, feature id/name,
   spec path when applicable, verification evidence and known limitations.

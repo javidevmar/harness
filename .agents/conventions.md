@@ -116,8 +116,9 @@ facts.
   artifact; the commit is the final step.
 - Never push without explicit user approval.
 - Branch per feature: `feature/<name>`. Prefer updated `development`, otherwise
-  `main`/`master`; optional `initiative` epics use ascending feature ids.
-  Follow [branch preparation and PR policy](../.agents/specs.md#epics-and-stacked-prs)
+  `main`/`master`; optional `initiative` epics use ascending feature ids and one
+  linear `gh stack`. Follow
+  [branch preparation and PR policy](../.agents/specs.md#epics-and-stacked-prs)
   before edits; stop on dirty/divergent/ambiguous state, never discard work.
 
 ## Harness maintenance

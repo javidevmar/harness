@@ -113,6 +113,11 @@ true for the current working tree, not that it was true at some point.
       and verification context; no aggregate epic PR. The leader verifies remote
       head/base/state; after parent merge, the successor base is
       reconciled/retargeted and its diff checked before proceeding.
+- [ ] An epic uses one linear `gh stack` created by `github-handler`
+      (`gh stack init`/`add`, no second child); every PR keeps the
+      leader-provided conventional title/body after `submit`, and
+      `sync`/`rebase` ran only with explicit authorization. Conflicts,
+      divergence and disabled stacked PRs stopped the handler with `KO`.
 - [ ] Push/PR actions not yet authorized are explicitly pending, not fabricated;
       commit/push gates remain and no merge permission was inferred.
 

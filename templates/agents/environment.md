@@ -5,6 +5,8 @@ Context for AI agents. General index: [`../AGENTS.md`](../AGENTS.md).
 ## Prerequisites
 
 - TODO: runtimes, package managers, services, credentials.
+- `gh` plus the `gh-stack` extension (`gh extension install github/gh-stack`)
+  when the project uses `initiative` epics; standalone features need only `gh`.
 
 ## Setup
 

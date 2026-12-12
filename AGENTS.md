@@ -41,6 +41,7 @@ corresponding document in the same change.
 | [`bin/selftest.py`](bin/selftest.py) | One runnable check for the harness itself. |
 | [`.opencode/agents/`](.opencode/agents/) | `leader`, `spec-author`, `test-generator`, `implementer`, `reviewer`, `github-handler`. |
 | [`.opencode/commands/`](.opencode/commands/) | `/next-feature`, `/close-session`. |
+| [`.agents/skills/gh-stack/`](.agents/skills/gh-stack/) | Official GitHub `gh-stack` skill, shipped to targets for initiative stacks. |
 | [`templates/`](templates/) | Project-owned files rendered into target repos. |
 | [`schema/`](schema/) | JSON schemas for the harness files. |
 
@@ -85,7 +86,8 @@ corresponding document in the same change.
   [test handoff](.agents/specs.md#test-generation-and-handoff).
 - **Optional epics are sequential.** The same `initiative` groups features in
   ascending id order; finish predecessor review/user gates before the next
-  feature, not necessarily its PR merge. Follow
+  feature, not necessarily its PR merge. Build one linear `gh stack` per epic
+  through `github-handler`. Follow
   [epics and stacked PRs](.agents/specs.md#epics-and-stacked-prs) for safe branch
   preparation and one PR per feature, never an aggregate epic PR.
 - **Keep docs and templates in sync.** A rule change updates the live file and
@@ -189,9 +191,9 @@ docs and in each feature's `acceptance` list.
   accepts only `OK` or `KO: <reason>`.
 - **Commands:** `/next-feature` starts the next pending feature;
   `/close-session` runs the §6 protocol.
-- **Skills:** the harness does not vendor third-party skills. Put
-  project-specific skills in `.agents/skills/` or install them with your skills
-  manager.
+- **Skills:** the harness ships the official GitHub `gh-stack` skill in
+  `.agents/skills/gh-stack/` as a shared asset. Put project-specific skills in
+  `.agents/skills/` or install them with your skills manager.
 - **Direct work:** for docs or trivial fixes outside the SDD flow, switch to
   the `build` agent (Tab) or ask the leader to do it outside the feature queue.
 

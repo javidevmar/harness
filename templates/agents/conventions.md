@@ -86,6 +86,6 @@ harness defaults.
 - Commit only with explicit user approval; never push without approval.
 - Branch per feature: `feature/<name>`.
 - Prefer updated `development`, otherwise `main`/`master`; optional `initiative`
-  epics use ascending feature ids. Follow
+  epics use ascending feature ids and one linear `gh stack`. Follow
   [branch preparation and PR policy](../.agents/specs.md#epics-and-stacked-prs)
   before edits; stop on dirty/divergent/ambiguous state, never discard work.

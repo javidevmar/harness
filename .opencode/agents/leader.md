@@ -148,27 +148,34 @@ After the user authorizes the branch operation, perform branch preparation
 through `github-handler`: clean working tree, selected remote fetched,
 `development` preferred over `main`/`master` (remote default resolves both),
 safe fast-forward base update. Inspect state read-only yourself and pass the
-concrete fetch/checkout/merge/branch commands and selected base to the handler;
-never run a state-changing `git` or `gh` command yourself. For successors verify
-actual PR state read-only, not ancestry (squash/rebase merges), then ask the
-handler to refresh the unmerged predecessor without losing local reviewed commits
-or to use the updated base after merge. On resume verify existing branch
-provenance and intended feature edits without switching/recreating branches.
-Stop on unrelated dirty work or divergent/ambiguous state; never auto-stash/reset
-or rewrite published work. Record the chain, base, SHAs, PR URLs/state and
-command evidence in the bitácora and pass it to implementer/reviewer. Do not ask
-a subagent to silently fix provenance.
+concrete fetch/checkout/merge/stack commands and selected base to the handler;
+never run a state-changing `git` or `gh` command yourself. An epic with two or
+more features is one linear `gh stack`: ask the handler for
+`gh stack init feature/<name> --base <base>` on its first feature and
+`gh stack add feature/<name>` for an unmerged predecessor; standalone work
+keeps an ordinary feature branch. For successors verify actual PR state
+read-only (`gh pr view`, `gh stack view --json`), not ancestry (squash/rebase
+merges), then ask the handler to refresh the unmerged predecessor without
+losing local reviewed commits or to use the updated base after merge. On resume
+verify existing branch provenance and intended feature edits without
+switching/recreating branches. Stop on unrelated dirty work or
+divergent/ambiguous state; never auto-stash/reset or rewrite published work.
+Record the chain, base, SHAs, stack/PR URLs/state and command evidence in the
+bitácora and pass it to implementer/reviewer. Do not ask a subagent to silently
+fix provenance.
 
 After expressly authorized pushes, pass the PR context to `github-handler` and
 coordinate one PR per feature, targeting the previous unmerged branch or selected
-base; no aggregate epic PR. Include epic, ordered chain/PR links and verification
-context in every PR. Verify remote heads, bases and state read-only. After parent
-merge, ask the handler to reconcile/retarget the successor PR base, then inspect
-its diff before proceeding; do not automatically rebase or force-push. Record
-unauthorized push/PR actions as pending. `gh-stack` is optional if already
-installed; ordinary `gh pr create --base <parent-or-base> --head feature/<name>`
-suffices. No merge permission is implied; existing commit/push approval and tool
-permissions still apply.
+base; no aggregate epic PR. For an epic, ask for
+`gh stack submit --auto --open --remote <remote>` and provide the conventional
+title/body of every new PR for the handler to apply; standalone work keeps
+`gh pr create --base <parent-or-base> --head feature/<name>`. Include epic,
+ordered chain/PR links and verification context in every PR. Verify remote
+heads, bases and state read-only. After parent merge, ask the handler for an
+explicitly authorized `gh stack sync --remote <remote>` or retarget, then
+inspect its diff before proceeding; do not automatically rebase or force-push.
+Record unauthorized push/PR actions as pending. No merge permission is implied;
+existing commit/push approval and tool permissions still apply.
 
 ## Results in files, not chat
 

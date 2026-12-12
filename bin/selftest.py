@@ -10,6 +10,7 @@ Covers:
 - test-generator: fifth-agent install, missing-file validation, sync and ownership.
 - github-handler: sixth-agent install, low-reasoning model, OK/KO contract and
   the global git/gh mutation guard.
+- gh-stack: shared skill install/restore and initiative-stack instructions.
 """
 
 from __future__ import annotations
@@ -122,11 +123,20 @@ def assert_epic_workflow(target: Path) -> None:
             "preserve local reviewed commits", "published work",
             "previous unmerged feature branch", "retarget", "gh pr create --base",
             "no aggregate epic PR", "explicit", "merge permission",
+            "gh stack init feature/<name>", "gh stack add feature/<name>",
+            "gh stack submit --auto", "gh stack view --json",
         ),
         ".opencode/agents/leader.md": (
             "initiative", "ascending feature `id`", "no parallel",
             "review and user gates", "PR to merge", "branch preparation",
             "actual PR state", "retarget", "explicit",
+            "gh stack init", "gh stack add", "gh stack submit --auto",
+            "gh stack view --json",
+        ),
+        ".opencode/agents/github-handler.md": (
+            "Non-interactive only", "gh stack view --json", "gh stack init",
+            "gh stack add", "gh stack submit --auto", "strictly linear",
+            "explicit user authorization", "stacked PRs are not enabled",
         ),
         ".opencode/agents/spec-author.md": (
             "initiative", "ascending feature `id`", "no parallel", "predecessor",
@@ -137,8 +147,12 @@ def assert_epic_workflow(target: Path) -> None:
         ".opencode/agents/reviewer.md": (
             "branch preparation", "actual PR state", "retarget", "not yet authorized",
         ),
-        "CHECKPOINTS.md": ("initiative", "ascending feature `id`", "actual PR state"),
-        "AGENTS.md": ("initiative", ".agents/specs.md#epics-and-stacked-prs"),
+        "CHECKPOINTS.md": (
+            "initiative", "ascending feature `id`", "actual PR state", "gh stack",
+        ),
+        "AGENTS.md": (
+            "initiative", ".agents/specs.md#epics-and-stacked-prs", "gh stack",
+        ),
         ".agents/conventions.md": (
             "feature/<name>", "development", ".agents/specs.md#epics-and-stacked-prs",
         ),
@@ -357,7 +371,12 @@ def assert_github_handler(target: Path, mode: str) -> None:
     text = agent.read_text(encoding="utf-8")
     assert re.search(r"^mode:\s*subagent\s*$", text, re.MULTILINE)
     assert "model: opencode-go/deepseek-v4.1-flash#low" in text
-    for phrase in ("only agent", "leader", "OK", "KO: <one-line reason>"):
+    for phrase in (
+        "only agent", "leader", "OK", "KO: <one-line reason>",
+        "gh stack", "Non-interactive only", "gh stack view --json", "gh stack init",
+        "gh stack add", "gh stack submit --auto", "strictly linear",
+        "explicit user authorization",
+    ):
         assert phrase in text, f"github-handler: missing {phrase}"
     for relative in (
         ".opencode/agents/github-handler.md",
@@ -383,12 +402,27 @@ def assert_github_handler(target: Path, mode: str) -> None:
             rf'- action: shell\s+resource: "{command} \*"\s+effect: allow',
             frontmatter,
         ), f"github-handler must be allowed to run {command}"
+    for command in (
+        "gh stack push*", "gh stack submit*", "gh stack sync*",
+        "gh stack rebase*", "gh stack link*",
+    ):
+        assert re.search(
+            rf'- action: shell\s+resource: "{re.escape(command)}"\s+effect: ask',
+            frontmatter,
+        ), f"github-handler must ask before {command}"
+    for command in ("gh stack merge*", "gh stack modify*"):
+        assert re.search(
+            rf'- action: shell\s+resource: "{re.escape(command)}"\s+effect: deny',
+            frontmatter,
+        ), f"github-handler must deny {command}"
 
     wanted = {
         ("shell", "git *", "deny"),
         ("shell", "gh *", "deny"),
         ("shell", "git status *", "allow"),
         ("shell", "gh pr view *", "allow"),
+        ("shell", "gh extension list*", "allow"),
+        ("shell", "gh stack view --json*", "allow"),
     }
     for root in (ROOT, target):
         rules = json.loads((root / "opencode.json").read_text(encoding="utf-8"))[
@@ -396,6 +430,41 @@ def assert_github_handler(target: Path, mode: str) -> None:
         ]
         actual = {(rule["action"], rule["resource"], rule["effect"]) for rule in rules}
         assert wanted <= actual, f"{root}/opencode.json: missing git/gh guard rules"
+
+
+def assert_gh_stack_skill(target: Path, mode: str) -> None:
+    """The official gh-stack skill is a shared asset that sync restores."""
+    source_root = ROOT / ".agents/skills/gh-stack"
+    skill = target / ".agents/skills/gh-stack/SKILL.md"
+    assert_file(target, ".agents/skills/gh-stack/SKILL.md")
+    assert skill.read_bytes() == (source_root / "SKILL.md").read_bytes(), (
+        "gh-stack skill must be a shared asset"
+    )
+    assert skill.is_symlink() == (mode == "link"), "wrong gh-stack skill install mode"
+    assert "name: gh-stack" in skill.read_text(encoding="utf-8")
+    license_file = skill.parent / "LICENSE"
+    assert_file(target, ".agents/skills/gh-stack/LICENSE")
+    assert license_file.read_bytes() == (source_root / "LICENSE").read_bytes()
+    assert license_file.is_symlink() == (mode == "link"), (
+        "wrong gh-stack license install mode"
+    )
+    for reference in ("commands.md", "stack-design.md", "troubleshooting.md"):
+        installed = skill.parent / "references" / reference
+        assert installed.is_file(), f"missing gh-stack reference: {reference}"
+        assert installed.read_bytes() == (
+            source_root / "references" / reference
+        ).read_bytes(), f"gh-stack reference changed: {reference}"
+    command = [sys.executable, str(target / ".harness/bin/validate.py"), str(target)]
+    must_run(command)
+    skill.unlink()  # Never unlink via .harness or resolve the target symlink first.
+    missing = must_fail(command)
+    assert "missing required file: .agents/skills/gh-stack/SKILL.md" in missing.stdout
+    must_run([sys.executable, str(HARNESS), "sync", str(target)])
+    assert skill.read_bytes() == (source_root / "SKILL.md").read_bytes(), (
+        "sync must restore the gh-stack skill"
+    )
+    assert skill.is_symlink() == (mode == "link"), "sync changed the skill install mode"
+    must_run(command)
 
 
 def main() -> int:
@@ -449,6 +518,11 @@ def main() -> int:
             ".opencode/agents/github-handler.md",
             ".opencode/commands/next-feature.md",
             ".opencode/commands/close-session.md",
+            ".agents/skills/gh-stack/SKILL.md",
+            ".agents/skills/gh-stack/LICENSE",
+            ".agents/skills/gh-stack/references/commands.md",
+            ".agents/skills/gh-stack/references/stack-design.md",
+            ".agents/skills/gh-stack/references/troubleshooting.md",
             "progress/current.md",
             "progress/history.md",
             "specs/_template/requirements.md",
@@ -464,6 +538,14 @@ def main() -> int:
         assert_test_generator_workflow(vendor)
         assert_test_generator_blockers(vendor)
         assert_github_handler(vendor, "vendor")
+        assert_gh_stack_skill(vendor, "vendor")
+        assert_project_docs(vendor, "vendor")
+        assert_doc_policy()
+
+        # A legacy copy install without VENDOR is still detected and upgraded.
+        (vendor / ".harness/VENDOR").unlink()
+        must_run([sys.executable, str(HARNESS), "sync", str(vendor)])
+        assert (vendor / ".harness/VENDOR").is_file(), "sync must upgrade legacy installs"
         assert validate(vendor).returncode == 0, "vendor install should validate"
 
         # 2. The SDD gate rejects a missing spec and accepts a present spec.
@@ -555,6 +637,8 @@ def main() -> int:
         assert_test_generator_workflow(linked)
         assert_test_generator_blockers(linked)
         assert_github_handler(linked, "link")
+        assert_gh_stack_skill(linked, "link")
+        assert_project_docs(linked, "link")
         must_fail(
             [
                 sys.executable,
@@ -602,7 +686,7 @@ def main() -> int:
 
     print(
         "selftest: OK (vendor + link + SDD gate + strict mode + epic workflow "
-        "+ test-generator + github-handler)"
+        "+ test-generator + github-handler + gh-stack skill + project docs)"
     )
     return 0
 

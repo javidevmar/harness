@@ -32,6 +32,7 @@ repository.
 | `init.sh` | Executable verification: harness + feature queue + specs + project checks. |
 | `.opencode/agents/` | `leader`, `spec-author`, `test-generator`, `implementer`, `reviewer`, `github-handler`. |
 | `.opencode/commands/` | `/next-feature`, `/close-session`. |
+| `.agents/skills/gh-stack/` | Official GitHub `gh-stack` skill for initiative stacks. |
 
 ## 2. Before starting (mandatory)
 
@@ -82,7 +83,8 @@ repository.
   [test handoff](.agents/specs.md#test-generation-and-handoff).
 - **Optional epics are sequential.** The same `initiative` groups features in
   ascending id order; finish predecessor review/user gates before the next
-  feature, not necessarily its PR merge. Follow
+  feature, not necessarily its PR merge. Build one linear `gh stack` per epic
+  through `github-handler`. Follow
   [epics and stacked PRs](.agents/specs.md#epics-and-stacked-prs) for safe branch
   preparation and one PR per feature, never an aggregate epic PR.
 - **Document what you do** in `progress/current.md` while you work.
@@ -189,8 +191,9 @@ component) and route them here. Keep them consistent with this file.
   accepts only `OK` or `KO: <reason>`.
 - **Commands:** `/next-feature` starts the next pending feature;
   `/close-session` runs the §5 protocol.
-- **Skills:** put project-specific skills in `.agents/skills/`; the harness does
-  not vendor third-party skills.
+- **Skills:** the harness ships the official GitHub `gh-stack` skill in
+  `.agents/skills/gh-stack/` as a shared asset; sync refreshes it. Put
+  project-specific skills in `.agents/skills/`.
 - **Direct work:** for docs or trivial fixes outside the SDD flow, switch to
   the `build` agent (Tab) or ask the leader to do it outside the feature queue.
 

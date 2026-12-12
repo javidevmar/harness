@@ -16,6 +16,10 @@ adapter (`harness.config.json`) supplies the verification commands.
   `test-generator` (exclusively writes tests/assets and records RED),
   `implementer` (production to GREEN), `reviewer` (read-only verdict) and
   `github-handler` (the only git/gh mutator; returns only OK or KO).
+- **GitHub's official gh-stack skill** — shipped project-level in
+  `.agents/skills/gh-stack/` and synced to targets, so
+  `github-handler` drives initiative stacks with the correct non-interactive
+  commands.
 - **A feature queue** — `feature_list.json`, one feature at a time, with the
   states `pending → spec_ready → in_progress → done` (or `blocked`).
 - **An SDD package per feature** — `specs/<NNN>_<name>/{requirements,design,tasks,tests}.md`
@@ -92,7 +96,9 @@ target-repo/
 │   ├── style.md              # fill this in
 │   ├── environment.md        # fill this in
 │   ├── status.md             # fill this in
-│   └── skills/README.md      # optional skills
+│   └── skills/
+│       ├── README.md         # optional skills
+│       └── gh-stack/         # official GitHub gh-stack skill (shared)
 ├── .harness/                 # symlink (link mode) or local validator copy (vendor mode)
 │   ├── bin/validate.py
 │   └── schema/               # JSON schemas for the harness files
@@ -221,20 +227,28 @@ Before writing feature files, fetch the selected remote and safely update the
 local base with `git merge --ff-only <remote>/<base>`. Prefer `development` if
 local or remote; otherwise `main`/`master` (the remote default resolves both).
 Stop on dirty work, divergence or ambiguity; never reset, auto-stash or discard
-work. The first `feature/<name>` starts from that updated base. Successors start
-from the safely refreshed previous branch while unmerged, preserving local
+work. The first `feature/<name>` starts from that updated base. An epic becomes
+one linear `gh stack`: `github-handler` runs
+`gh stack init feature/<name> --base <base>` for its first feature and
+`gh stack add feature/<name>` for successors. Successors
+start from the safely refreshed previous branch while unmerged, preserving local
 reviewed commits; after merge, use the updated base. Check actual PR state, not
 ancestry alone: squash/rebase merges do not preserve the original ancestry.
 
 After expressly authorized pushes, `github-handler` creates the PRs: the bottom
 PR targets the base and later PRs target the previous unmerged feature branch.
+For an epic it runs `gh stack submit --auto --open --remote <remote>` and then
+applies the conventional title/body supplied by the leader to every new PR;
+standalone work uses `gh pr create --base <parent-or-base> --head feature/<name>`.
 Each body identifies the epic, ordered feature chain/PR links, spec when
 applicable and verification context.
 When a parent merges, verify/reconcile the successor's remote PR base (retarget
 when needed) and inspect the diff before proceeding. Never silently rewrite
 published work. Commit/push approval remains required; no merge permission is
-implied. Ordinary `gh pr create --base <parent-or-base> --head feature/<name>`
-suffices; `gh-stack` is optional if already installed, with no new runtime dependency.
+implied. `gh stack sync`/`rebase` rewrite published branches and run only with
+explicit authorization for that exact action; conflicts and divergence stop the
+handler instead of being auto-resolved. Stacked PRs must be enabled on the
+repository; the harness ships the official skill in `.agents/skills/gh-stack/`.
 
 Canonical safety, sequencing and evidence rules:
 [epics and stacked PRs](.agents/specs.md#epics-and-stacked-prs).
@@ -291,8 +305,14 @@ In link mode the installer creates:
 
 - `target/.harness` → the harness source directory;
 - symlinks for the shared files (`CHECKPOINTS.md`, `init.sh`,
-  `.agents/specs.md`, `.agents/skills/README.md`, `.opencode/agents/*`,
-  `.opencode/commands/*`).
+  `.agents/specs.md`, `.agents/skills/README.md`, `.agents/skills/gh-stack/*`,
+  `.opencode/agents/*`, `.opencode/commands/*`).
+
+`CHECKPOINTS.md` and `.agents/specs.md` are inherited and read-only: project
+additions go in their `-project.md` siblings, which the installer creates once
+and sync never overwrites. In vendor mode `.harness/VENDOR` records the SHA-256
+of every inherited file, so the validator rejects local edits and tells you to
+move the content to the sibling.
 
 Project-owned files (`AGENTS.md`, `feature_list.json`, `harness.config.json`,
 `progress/`, `specs/`, `.agents/architecture.md`, etc.) are real files copied
@@ -330,6 +350,23 @@ docs and checkpoints. `opencode.json`, `AGENTS.md` and
 git/gh deny/read-only rules and the git-ownership rule. Without that merge
 other agents keep their previous permissions even though the handler exists.
 Then run the target's `./init.sh`.
+
+For the gh-stack update (`1.2.0`), `harness sync <target>` installs the shared
+`.agents/skills/gh-stack/` skill and refreshes the handler, leader, process
+docs and checkpoints. `opencode.json` is project-owned: manually merge the
+read-only `gh stack view --json` and `gh extension list` allows from
+`templates/opencode.json`. Merge the stack rules into project-owned `AGENTS.md`
+and `.agents/{conventions,style}.md` as well. Each machine that prepares epics
+needs `gh extension install github/gh-stack`, and stacked PRs must be enabled
+on the repository; standalone work is unchanged.
+
+For the inherited-docs update (`1.1.0`), `harness sync <target>` creates the
+missing `CHECKPOINTS-project.md` and `.agents/specs-project.md` siblings, records
+inherited-file hashes in `.harness/VENDOR` (vendor mode) and refreshes the
+validator. Legacy copy installs without that marker are detected and upgraded by
+sync. Move any local edits to inherited docs into the siblings, then run
+`./init.sh`; otherwise it fails with `inherited harness file was modified`.
+Link mode is read-only by construction (symlinks).
 
 Agent frontmatter allow/deny rules cover conventional test locations only
 (`tests/`, `test/`, colocated `*.test.*`/`*.spec.*`/`test_*.py`, fixtures,
@@ -372,7 +409,7 @@ project-local tailored copies/configuration rather than editing through links).
 ├── README.md
 ├── harness.config.json       # this repo's adapter (runs the self-test)
 ├── init.sh                   # generic executable gate
-├── .agents/                  # expanded articles (specs, architecture, ...)
+├── .agents/                  # articles, topic docs and the gh-stack skill
 ├── .opencode/                # shared agents and commands
 ├── bin/
 │   ├── harness               # installer / linker / sync / doctor
@@ -409,6 +446,8 @@ project-local tailored copies/configuration rather than editing through links).
 - Bash
 - Git
 - GitHub CLI (`gh`) for PR operations
+- `gh-stack` extension for initiative stacks:
+  `gh extension install github/gh-stack`
 - OpenCode (optional; the `AGENTS.md` constitution works with any agent runner,
   but the agent and command files are OpenCode-flavored)
 - macOS or Linux for link mode (Windows users should use vendor mode)

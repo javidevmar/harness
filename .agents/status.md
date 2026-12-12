@@ -1,7 +1,7 @@
 # Status and roadmap
 
 Context for AI agents. General index: [`../AGENTS.md`](../AGENTS.md). Updated:
-2026-11-02.
+2026-12-12.
 
 `feature_list.json` is the source of truth for the queue in target projects;
 this page is a snapshot for orientation. This source repo runs
@@ -16,6 +16,8 @@ this page is a snapshot for orientation. This source repo runs
   `reviewer`, `github-handler`) and two commands (`/next-feature`,
   `/close-session`). `github-handler` is the sole git/gh mutator, runs on
   DeepSeek V4.1 Flash low reasoning and returns only `OK` or `KO: <reason>`.
+- Official GitHub `gh-stack` skill shipped in `.agents/skills/gh-stack/`;
+  initiative epics use one linear `gh stack` through `github-handler`.
 - Feature queue, EARS spec template, bitácora (`progress/current.md` +
   `progress/history.md`) and `CHECKPOINTS.md`.
 - Generic `init.sh` + `bin/validate.py`: structural validation and configurable

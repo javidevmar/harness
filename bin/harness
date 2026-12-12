@@ -21,7 +21,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-HARNESS_VERSION = "1.0.0"
+HARNESS_VERSION = "1.2.0"
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = ROOT / "templates"
 
@@ -58,6 +58,11 @@ SHARED = [
     ".opencode/agents/github-handler.md",
     ".opencode/commands/next-feature.md",
     ".opencode/commands/close-session.md",
+    ".agents/skills/gh-stack/SKILL.md",
+    ".agents/skills/gh-stack/LICENSE",
+    ".agents/skills/gh-stack/references/commands.md",
+    ".agents/skills/gh-stack/references/stack-design.md",
+    ".agents/skills/gh-stack/references/troubleshooting.md",
 ]
 
 OPTIONAL = {

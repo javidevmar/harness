@@ -29,9 +29,10 @@ build commands.
 | `.agents/architecture.md`, `conventions.md`, `style.md`, `environment.md`, `status.md` | Topic docs; project facts or harness maintenance facts. |
 | `.opencode/agents/*.md` | Six agents: leader, spec-author, test-generator, implementer, reviewer, github-handler. |
 | `.opencode/commands/*.md` | Session entry points. |
+| `.agents/skills/gh-stack/` | Official GitHub `gh-stack` skill (shared asset, synced to targets). |
 | `feature_list.json` (target) | Work queue and feature metadata. |
 | `specs/<NNN>_<name>/` (target) | Requirements, design, tasks and the tests table for one feature. |
-| `progress/` (target) | Live bitácora + append-only history + per-feature test-contract/impl/review artifacts. |
+| `progress/` (target) | Live bitácora + append-only history + per-feature test-contract/impl/review artifacts, deleted when the feature is `done`. |
 | `harness.config.json` | Project adapter: paths, setup, checks, gates, protected paths. |
 | `init.sh` | Thin executable gate; delegates to `bin/validate.py --run-checks`. |
 | `bin/validate.py` | Structural validation + configured setup/check runner. |
@@ -49,7 +50,8 @@ build commands.
 harness repo
   ├── shared assets ──────────────┐
   │   AGENTS.md template          │
-  │   agents / commands / docs    │
+  │   agents / commands / skills  │
+  │   process docs                │
   │   validator / schemas         │
   └── project templates ─────────┤
                                   ▼
@@ -152,6 +154,8 @@ specs/<NNN>_<name>/  ──approved──▶  generator RED → leader handoff �
 - Bash.
 - Git.
 - GitHub CLI (`gh`) for PR operations.
+- `gh-stack` extension for initiative stacks (`gh extension install
+  github/gh-stack`); standalone work does not require it.
 - OpenCode for the agent/command integration (optional for the constitution).
 
 ## Decisions

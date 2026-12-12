@@ -1,7 +1,13 @@
 # Skills (optional)
 
-The harness does not vendor third-party skills. Put project-specific OpenCode
-skills in this directory, or install them with your skills manager.
+The harness ships the official GitHub `gh-stack` skill (MIT) in
+`.agents/skills/gh-stack/` (upstream: `github/gh-stack`). It is a shared
+asset: change it in the harness source and `harness sync` updates targets.
+Re-vendor from the tag recorded in its frontmatter (`metadata.github-ref`) and
+keep the upstream `LICENSE`.
+
+Put project-specific OpenCode skills in this directory (`.agents/skills/`), or
+install them with your skills manager.
 
 Useful capabilities for this workflow:
 

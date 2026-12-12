@@ -9,6 +9,8 @@ Context for AI agents. General index: [`../AGENTS.md`](../AGENTS.md).
 - **Bash** (macOS or Linux). Windows users should use vendor mode; link mode
   depends on symlinks.
 - **Git**.
+- **GitHub CLI (`gh`)** and the `gh-stack` extension for epics
+  (`gh extension install github/gh-stack`); standalone work needs only `gh`.
 - **OpenCode** (optional): required for the `leader` / `spec-author` / `test-generator` /
   `implementer` / `reviewer` integration and the `/next-feature` /
   `/close-session` commands. The `AGENTS.md` constitution works with any agent

@@ -92,6 +92,13 @@ implementing its successor. A blocked predecessor blocks its successors; do not
 skip it inside the epic. Do not wait for its PR to merge: an unmerged parent is
 the point of a stack. SDD defaults and both human gates remain unchanged.
 
+An epic with two or more features is one linear `gh stack`: one
+`feature/<name>` branch and PR per feature, based on the branch below it. The
+`gh-stack` extension is the only stack writer, runs through `github-handler`
+with non-interactive commands, and is a runtime prerequisite for epics; the
+harness ships its official use skill in `.agents/skills/gh-stack/`. Standalone
+work keeps an ordinary branch and `gh pr create`.
+
 ### Git and GitHub ownership
 
 Only `github-handler` changes git or GitHub state. The `leader` inspects
@@ -125,26 +132,33 @@ operation. No `github-handler` launch happens without it.
 3. For the first epic feature (and standalone work), `github-handler` checks out
    the selected local base, updates it with `git merge --ff-only <remote>/<base>`
    and creates `feature/<name>` from it, before spec or implementation edits.
+   For an epic it creates the stack with
+   `gh stack init feature/<name> --base <base>`; standalone work uses an
+   ordinary branch.
    The handler verifies the result contains the fetched tip and preserves local
    commits if ahead; the leader records that fact. Divergence means stop, never
    reset.
 4. For a successor, the leader inspects the predecessor's **actual PR state** on
    the selected remote/repository (read-only, for example
-   `gh pr view <PR> --json state,mergedAt,baseRefName,headRefName,url`).
-   Ancestry alone cannot detect squash or rebase merges. If it is OPEN and
-   unmerged, `github-handler` checks out the previous feature branch, safely
-   refreshes it with `git merge --ff-only <remote>/feature/<previous_name>`
-   after fetching, and creates `feature/<name>`. Preserve local reviewed commits
-   if ahead; stop if divergent or reviewed commits are missing. Verify the head
-   matches the intended epic predecessor before creating the branch. If no PR
-   exists yet, confirm its absence remotely, record the unpublished predecessor
-   and branch from its verified reviewed local head; do not fabricate remote/PR
-   evidence.
+   `gh pr view <PR> --json state,mergedAt,baseRefName,headRefName,url` and
+   `gh stack view --json`). Ancestry alone cannot detect squash or rebase
+   merges. If it is OPEN and unmerged, `github-handler` checks out the previous
+   feature branch, safely refreshes it with
+   `git merge --ff-only <remote>/feature/<previous_name>` after fetching, and
+   creates the next stack layer with `gh stack add feature/<name>` from the top.
+   Preserve local reviewed commits if ahead; stop if divergent or reviewed
+   commits are missing. Verify the head matches the intended epic predecessor
+   before creating the branch. If no PR exists yet, confirm its absence
+   remotely, record the unpublished predecessor and branch from its verified
+   reviewed local head; do not fabricate remote/PR evidence.
 5. If the predecessor PR is MERGED, first update the selected base as in step 3
-   and branch from it, not from the old feature tip. CLOSED without merge,
-   unavailable PR state, unexpected heads/bases or ambiguity means stop.
-   On resume, the leader verifies existing branch provenance read-only rather
-   than recreate it.
+   and branch from it, not from the old feature tip. Reconcile the remaining
+   stack only with an explicitly authorized `gh stack sync --remote <remote>`;
+   when the stack is fully merged or absent, start the next layer's stack with
+   `gh stack init feature/<name> --base <base>`. CLOSED without merge,
+   unavailable PR state,
+   unexpected heads/bases or ambiguity means stop. On resume, the leader
+   verifies existing branch provenance read-only rather than recreate it.
 
 Record the remote, base, ordered epic ids, branch names, relevant SHAs, PR
 state/URLs and commands/results in `progress/current.md` and the implementation
@@ -158,10 +172,16 @@ Only after explicitly authorized pushes, the leader passes the PR context to
 `github-handler`, which creates one PR per feature. The bottom PR targets the
 selected base; each successor targets the previous unmerged feature branch. If
 the predecessor has merged, target the updated base instead. There is no
-aggregate epic PR. Ordinary
-`gh pr create --base <parent-or-base> --head feature/<name>` is sufficient;
-`gh-stack` is optional if already installed, never a required dependency.
-Do not run bulk sync/rebase/push helpers that bypass these safety or approval gates.
+aggregate epic PR. For an epic the handler runs
+`gh stack submit --auto --open --remote <remote>` (its own per-branch
+`--force-with-lease` is part of that authorized operation) and then applies the
+leader-provided conventional title and body to every new PR; generated titles
+and bodies are not accepted as final. Standalone work uses ordinary
+`gh pr create --base <parent-or-base> --head feature/<name>`.
+`gh stack sync`/`rebase`, conflict recovery and any other bulk sync/rebase/push
+helper rewrite published branches: run them only with explicit user
+authorization for that exact action, never to bypass these safety or approval
+gates, and stop on conflicts or divergence instead of auto-resolving.
 
 Each PR body includes the epic identifier (`initiative`, or standalone), ordered
 feature chain and known PR links (mark unpublished links pending), feature

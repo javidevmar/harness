@@ -121,6 +121,16 @@
       "action": "shell",
       "resource": "gh auth status *",
       "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "gh extension list*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "gh stack view --json*",
+      "effect": "allow"
     }
   ]
 }
