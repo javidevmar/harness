@@ -23,7 +23,8 @@ adapter (`harness.config.json`) supplies the verification commands.
   Requirements are strict EARS; every requirement maps to a test or an
   approved, documented verification.
 - **A bitácora** — `progress/current.md` while working, `progress/history.md`
-  append-only after closing.
+  append-only after closing. Per-feature `progress/*_<name>.md` artifacts are
+  deleted when the feature reaches `done`.
 - **Executable verification** — `./init.sh` validates the harness state and runs
   the project checks configured in `harness.config.json`.
 - **Two human gates** — approve the spec before code; approve the working tree
@@ -78,12 +79,14 @@ ships the queue/spec/bitácora workflow to targets instead of using it here. Run
 target-repo/
 ├── AGENTS.md                 # project constitution / router (project-owned)
 ├── CHECKPOINTS.md            # final-state checklist (shared)
+├── CHECKPOINTS-project.md    # project additions to the checklist
 ├── harness.config.json       # project adapter: checks, paths, gates
 ├── feature_list.json         # work queue (project-owned)
 ├── init.sh                   # executable gate (shared)
 ├── opencode.json             # default_agent: leader; git/gh mutation guard
 ├── .agents/
 │   ├── specs.md              # SDD process (shared)
+│   ├── specs-project.md      # project additions to the SDD process
 │   ├── architecture.md       # fill this in
 │   ├── conventions.md        # fill this in
 │   ├── style.md              # fill this in
@@ -119,7 +122,7 @@ in_progress
 ⏸ USER reviews the uncommitted working tree
   │  OK
   ▼
-github-handler: atomic commits → done → bitácora
+github-handler: atomic commits → done → bitácora (progress/ artifacts removed)
 ```
 
 The leader stops at both gates. It never launches the implementer from
@@ -168,7 +171,7 @@ second gate. Never route around a `KO`.
 | `pending` | No spec yet. The spec-author is the next actor. |
 | `spec_ready` | Spec written. Waiting for human approval. Do not touch code. |
 | `in_progress` | Scope approved. Generator/implementer cycle active. |
-| `done` | Green checks, reviewer approved, user reviewed the working tree, commits made, session closed. |
+| `done` | Green checks, reviewer approved, user reviewed the working tree, commits made, session closed and per-feature `progress/` artifacts deleted. |
 | `blocked` | Stuck. The reason lives in `progress/current.md` or `progress/spec_<name>.md`. |
 
 A feature is `sdd: true` when it needs the full spec. If the field is omitted,

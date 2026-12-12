@@ -17,6 +17,9 @@ harness defaults.
 - Files, modules, classes, functions, database objects: TODO.
 - Feature `name`: `snake_case`, unique, stable; it becomes part of
   `specs/<NNN>_<name>/`.
+- Inherited harness docs are read-only; project additions use the sibling
+  `<doc>-project.md` in the same directory (`.agents/specs-project.md`,
+  `CHECKPOINTS-project.md`). Never edit the base file.
 
 ## Dependencies
 
@@ -45,9 +48,13 @@ harness defaults.
   Implementer reads/runs them only, reproduces contract RED, makes minimum
   production GREEN and verifies tests unchanged from generator SHA baselines.
   Test corrections/new coverage return through leader to generator before resume;
-  see [test handoff](specs.md#test-generation-and-handoff).
+  see [test handoff](specs.md#test-generation-and-handoff). The leader's closing
+  cleanup deletes the feature's whole progress artifacts at `done`.
 - Tailor generator allow/implementer deny frontmatter for custom test paths.
   Conventional paths are not complete protection; shell is NOT sandboxed.
+- Documentation, directory structure and file names are never tested: verify
+  them by review or the quick structural check in `init.sh`. Tests verify
+  behavior only.
 - Framework and command: TODO.
 - Unit / integration / end-to-end split: TODO.
 - Test data and fixtures: TODO.
@@ -65,6 +72,8 @@ harness defaults.
   in the same change.
 - `progress/current.md` is written while working; `progress/history.md` is
   append-only.
+- Delete the feature's `progress/{spec,tests,impl,review}_<name>.md` artifacts
+  when it reaches `done`; the spec folder and `history.md` are the record.
 
 ## Git
 
@@ -72,7 +81,8 @@ harness defaults.
   inspect read-only; the leader supplies the approved context and accepts only
   `OK` or `KO: <reason>` from it. Never launch it without prior explicit user
   permission, including branch preparation.
-- Conventional commits, atomic, English: TODO if different.
+- Conventional commits, atomic, English: TODO if different. PR titles use the
+  same conventional format as commit messages.
 - Commit only with explicit user approval; never push without approval.
 - Branch per feature: `feature/<name>`.
 - Prefer updated `development`, otherwise `main`/`master`; optional `initiative`

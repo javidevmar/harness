@@ -51,6 +51,9 @@ changes. You do not edit code.
    - If it touches the model, are all sources of truth updated (for example ERD
      ↔ models ↔ migration) and is the drift check clean?
    - Was the affected documentation updated in the same change?
+   - Are inherited harness docs unmodified, with project additions in the
+     `-project.md` siblings? Reject tests that assert docs, layout or filenames:
+     those are verified by review or the quick structural check, not by tests.
    - If it touches shared harness assets, were the matching `templates/`
      updated and are existing target installs safe?
 6. Unless explicitly authorized direct work excludes branch/network operations,

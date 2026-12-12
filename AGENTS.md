@@ -95,6 +95,17 @@ corresponding document in the same change.
 - **Shared harness assets are not project code.** In a linked target, do not
   edit `.harness/`; change the harness repo and run `harness sync`. Project
   facts belong in the target's `.agents/` and `harness.config.json`.
+- **Inherited docs are read-only in targets.** The harness owns `CHECKPOINTS.md`,
+  `.agents/specs.md`, the agent/command prompts, `init.sh` and
+  `specs/_template/`. A target never edits them: project additions go in the
+  `<doc>-project.md` sibling (`.agents/specs-project.md`,
+  `CHECKPOINTS-project.md`), created by the installer and never overwritten by
+  sync. `harness sync` restores inherited files and the validator rejects local
+  edits.
+- **Never test documentation, layout or file names.** Docs, directory structure
+  and filenames are verified by review or the quick structural check in
+  `init.sh`, never by project tests (no Python/TypeScript suite asserting files
+  exist or match). Tests verify behavior only.
 
 ## 5. SDD flow
 
@@ -127,8 +138,10 @@ has no queue (`feature_queue: false`) and edits harness assets directly; keep
    file.
 7. **Pause.** The user reviews the uncommitted working tree and gives explicit
    approval.
-8. With approval: the leader launches `github-handler` for atomic commits →
-   feature `done` → summary moved to `progress/history.md`.
+8. With approval: the leader sets the feature to `done`, moves the summary to
+   `progress/history.md`, deletes the feature's per-feature progress artifacts
+   (`progress/{spec,tests,impl,review}_<name>.md`; git keeps them) and launches
+   `github-handler` for the atomic commit.
 
 Details: [`.agents/specs.md`](.agents/specs.md).
 
@@ -193,8 +206,11 @@ When you change a shared asset:
 3. Update `README.md` if the installer, layout or workflow changes.
 4. Add or update the self-test in `bin/selftest.py` when the change is
    non-trivial.
-5. Run `./init.sh`. It must be green.
-6. In linked targets, run `harness sync <target>`; in vendored targets, the
+5. If a shared doc accepts project additions, add its `-project.md` template to
+   `templates/` and `PROJECT_DOC_TEMPLATES` in `bin/harness`; sync must never
+   overwrite the sibling.
+6. Run `./init.sh`. It must be green.
+7. In linked targets, run `harness sync <target>`; in vendored targets, the
    user decides when to sync.
 
 Never break existing target installs silently. If a change requires a manual

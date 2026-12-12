@@ -197,8 +197,13 @@ def assert_test_generator_install(target: Path, mode: str) -> None:
 def assert_test_generator_workflow(target: Path) -> None:
     """Small instruction checks, not a claim of shell sandbox enforcement."""
     rules = {
-        ".agents/specs.md": ("THIS IS THE TESTS -> progress/tests_<name>.md", "N/A", "tests.md"),
-        ".opencode/agents/leader.md": ("THIS IS THE TESTS", "progress/tests_<name>.md"),
+        ".agents/specs.md": (
+            "THIS IS THE TESTS -> progress/tests_<name>.md", "N/A", "tests.md",
+            "deletes its per-feature progress",
+        ),
+        ".opencode/agents/leader.md": (
+            "THIS IS THE TESTS", "progress/tests_<name>.md", "progress/*_<name>.md",
+        ),
         ".opencode/agents/test-generator.md": (
             "THIS IS THE TESTS -> progress/tests_<name>.md", "R<n>", "acceptance", "RED",
             "tests.md",
@@ -207,16 +212,24 @@ def assert_test_generator_workflow(target: Path) -> None:
             "progress/tests_<name>.md", "test-generator", "RED", "GREEN", "stop", "tests.md",
         ),
         ".opencode/agents/reviewer.md": ("test-generator", "unchanged", "RED", "GREEN", "tests.md"),
-        "AGENTS.md": ("test-generator", "THIS IS THE TESTS"),
+        "AGENTS.md": ("test-generator", "THIS IS THE TESTS", "per-feature progress artifacts"),
         "CHECKPOINTS.md": ("six agents", "test-generator", "RED", "tests.md"),
         ".agents/conventions.md": ("test-generator",),
         ".opencode/commands/next-feature.md": ("test-generator",),
+        ".opencode/commands/close-session.md": ("progress/{spec,tests,impl,review}_<name>.md",),
     }
     for relative, phrases in rules.items():
         for root in (ROOT, target):
             text = " ".join((root / relative).read_text().lower().split())
             for phrase in phrases:
                 assert phrase.lower() in text, f"{relative}: missing test rule: {phrase}"
+    for relative, phrase in {
+        "templates/project-AGENTS.md": "delete the feature's per-feature progress artifacts",
+        "templates/agents/conventions.md": "progress/{spec,tests,impl,review}_<name>.md",
+        "README.md": "deleted when the feature reaches `done`",
+    }.items():
+        text = " ".join((ROOT / relative).read_text().lower().split())
+        assert phrase in text, f"{relative}: missing progress cleanup rule: {phrase}"
     process = (target / ".agents/specs.md").read_text().replace("`", "")
     flow = r"\s*(?:→|->)\s*".join(
         ("leader", "test-generator", "leader", "implementer", "reviewer")
@@ -277,6 +290,60 @@ def assert_test_generator_blockers(target: Path) -> None:
         text = " ".join((ROOT / relative).read_text().lower().split())
         for phrase in ("requirements_missing", "gate_open"):
             assert phrase in text, f"{relative}: missing stop-rule parity: {phrase}"
+
+
+def assert_project_docs(target: Path, mode: str) -> None:
+    """Inherited harness docs are read-only; project notes use `-project` siblings."""
+    for base in ("CHECKPOINTS.md", ".agents/specs.md"):
+        path = Path(base)
+        sibling = path.with_name(f"{path.stem}-project.md")
+        assert_file(target, str(sibling))
+        assert not (target / sibling).is_symlink(), f"{sibling} must be project-owned"
+        assert not (ROOT / sibling).exists(), f"{sibling} must not leak into the source"
+    sibling = target / ".agents/specs-project.md"
+    with sibling.open("a", encoding="utf-8") as handle:
+        handle.write("\nProject addition.\n")
+    must_run([sys.executable, str(HARNESS), "sync", str(target)])
+    assert "Project addition." in sibling.read_text(encoding="utf-8"), (
+        "sync must never overwrite a -project sibling"
+    )
+    if mode != "vendor":
+        return
+    checkpoints = target / "CHECKPOINTS.md"
+    with checkpoints.open("a", encoding="utf-8") as handle:
+        handle.write("\nLocal edit.\n")
+    modified = must_fail([sys.executable, str(VALIDATE), str(target)])
+    assert "inherited harness file was modified: CHECKPOINTS.md" in modified.stdout, (
+        "the validator must reject local edits to inherited docs"
+    )
+    must_run([sys.executable, str(HARNESS), "sync", str(target)])
+    assert checkpoints.read_bytes() == (ROOT / "CHECKPOINTS.md").read_bytes(), (
+        "sync must restore the inherited doc"
+    )
+    must_run([sys.executable, str(VALIDATE), str(target)])
+
+
+def assert_doc_policy() -> None:
+    """Docs, layout and names are verified by review/init.sh, never by tests."""
+    rules = {
+        ".agents/specs.md": ("never tested", "directory structure and file names", "-project"),
+        "CHECKPOINTS.md": ("never test", "-project"),
+        "AGENTS.md": ("never test", "-project"),
+        ".agents/conventions.md": ("-project",),
+        ".agents/architecture.md": ("-project",),
+        "README.md": ("-project",),
+    }
+    for relative, phrases in rules.items():
+        text = " ".join((ROOT / relative).read_text(encoding="utf-8").lower().split())
+        for phrase in phrases:
+            assert phrase.lower() in text, f"{relative}: missing project-doc rule: {phrase}"
+    for relative, phrases in {
+        "templates/project-AGENTS.md": ("never test", "-project"),
+        "templates/agents/conventions.md": ("-project",),
+    }.items():
+        text = " ".join((ROOT / relative).read_text(encoding="utf-8").lower().split())
+        for phrase in phrases:
+            assert phrase.lower() in text, f"{relative}: missing project-doc rule: {phrase}"
 
 
 def assert_github_handler(target: Path, mode: str) -> None:
@@ -366,10 +433,12 @@ def main() -> int:
         for relative in (
             "AGENTS.md",
             "CHECKPOINTS.md",
+            "CHECKPOINTS-project.md",
             "harness.config.json",
             "feature_list.json",
             "init.sh",
             ".agents/specs.md",
+            ".agents/specs-project.md",
             ".agents/architecture.md",
             ".agents/data-model.md",
             ".agents/data-sources.md",
@@ -420,26 +489,29 @@ def main() -> int:
         write_spec(vendor, 1, "demo_feature")
         must_run([sys.executable, str(VALIDATE), str(vendor)])
 
-        # 3. A done sdd feature needs the impl map and the review verdict.
+        # 3. A done sdd feature must not keep per-feature progress artifacts.
         set_status(vendor, 1, "done")
-        missing_artifacts = must_fail([sys.executable, str(VALIDATE), str(vendor)])
-        assert "missing impl_demo_feature.md" in missing_artifacts.stdout, (
-            "expected the validator to require progress/impl_<name>.md"
-        )
-        (vendor / "progress/impl_demo_feature.md").write_text(
-            "# Implementation\n\n- R1 -> smoke test.\n", encoding="utf-8"
-        )
-        (vendor / "progress/review_demo_feature.md").write_text(
-            "# Review\n\n**Verdict:** APPROVED\n", encoding="utf-8"
-        )
         must_run([sys.executable, str(VALIDATE), str(vendor)])
-        (vendor / "progress/review_demo_feature.md").write_text(
-            "# Review\n\n**Verdict:** CHANGES_REQUESTED\n", encoding="utf-8"
+        for prefix in ("spec", "tests", "impl", "review"):
+            (vendor / f"progress/{prefix}_demo_feature.md").write_text(
+                "# Feature artifact\n", encoding="utf-8"
+            )
+        leftovers = must_fail([sys.executable, str(VALIDATE), str(vendor)])
+        assert "still has per-feature progress artifacts" in leftovers.stdout, (
+            "expected the validator to reject leftover progress artifacts on done"
         )
-        must_fail([sys.executable, str(VALIDATE), str(vendor)])
-        (vendor / "progress/review_demo_feature.md").write_text(
-            "# Review\n\n**Verdict:** APPROVED\n", encoding="utf-8"
+        for prefix in ("spec", "tests", "impl", "review"):
+            (vendor / f"progress/{prefix}_demo_feature.md").unlink()
+        must_run([sys.executable, str(VALIDATE), str(vendor)])
+
+        # 3b. Layout/name violations fail the quick structural check.
+        bad = vendor / "specs/9_bad"
+        bad.mkdir()
+        malformed = must_fail([sys.executable, str(VALIDATE), str(vendor)])
+        assert "folder must be '<NNN>_<snake_case name>'" in malformed.stdout, (
+            "the validator must reject malformed spec folder names"
         )
+        bad.rmdir()
         must_run([sys.executable, str(VALIDATE), str(vendor)])
 
         # 4. The generated init.sh runs setup + validation + checks.

@@ -21,9 +21,13 @@ facts.
   name (`<NNN>_<name>`).
 - Spec folder: three-digit zero-padded id + underscore + feature name
   (`006_polls_fetch`).
+- Inherited harness docs are read-only in targets; project additions use the
+  sibling `<doc>-project.md` in the same directory (`.agents/specs-project.md`,
+  `CHECKPOINTS-project.md`).
 - Target progress artifacts: `progress/impl_<name>.md`,
   `progress/review_<name>.md`, `progress/spec_<name>.md`,
-  `progress/tests_<name>.md`.
+  `progress/tests_<name>.md`. The leader deletes all four when the feature
+  reaches `done`; `specs/<NNN>_<name>/` and `progress/history.md` remain.
 - Python: modules and functions `snake_case`, classes `PascalCase`, constants
   `UPPER_SNAKE_CASE`.
 - Shell: functions `snake_case`; environment variables `UPPER_SNAKE_CASE`.
@@ -68,7 +72,8 @@ facts.
   Implementer reads/runs them only, reproduces contract RED, makes minimum
   production GREEN and verifies tests unchanged from generator SHA baselines.
   Test corrections/new coverage return through leader to generator before resume;
-  see [test handoff](specs.md#test-generation-and-handoff).
+  see [test handoff](specs.md#test-generation-and-handoff). The leader's closing
+  cleanup deletes the feature's whole progress artifacts at `done`.
 - Tailor generator allow/implementer deny frontmatter for custom test paths.
   Conventional paths are not complete protection; shell is NOT sandboxed.
 - The harness has one runnable self-check: `python3 bin/selftest.py`. It runs
@@ -104,6 +109,8 @@ facts.
   permission, including branch preparation.
 - Conventional commits, imperative mood, English:
   `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`.
+- PR titles follow the same conventional format as commit messages;
+  `github-handler` rejects any other title with `KO`.
 - Atomic commits: one purpose each.
 - Commit only with explicit user approval. The working tree is the review
   artifact; the commit is the final step.

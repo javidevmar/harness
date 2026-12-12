@@ -37,6 +37,12 @@ pending → [spec-author] → spec_ready → ⏸ HUMAN APPROVES
 Never skip the spec phase for SDD work. Never launch the implementer if the feature is
 `pending` or `spec_ready`.
 
+Inherited harness docs (`CHECKPOINTS.md`, `.agents/specs.md`, the agent/command
+prompts, `init.sh`, `specs/_template/`) are read-only in targets: never edit
+them, and tell the human to put project rules in the `-project.md` sibling. If
+`./init.sh` reports an inherited file was modified, stop and ask the human to
+run `harness sync` or move the content to the sibling.
+
 ## How to decompose "implement the next pending feature"
 
 Resume the sole `in_progress` feature first; otherwise look at the first
@@ -63,9 +69,11 @@ scheduling and branch preparation below before launching a subagent:
 3. When it finishes, launch **one `reviewer`** to verify `R<n>` ↔ test
    traceability and that `tasks.md` is complete.
 4. If the reviewer approves: **STOP** and ask the user to review the uncommitted
-   working tree. Only with explicit approval: launch `github-handler` for the
-   atomic commits, then set `done` in `feature_list.json` and move the summary
-   to `progress/history.md` (the §6 close protocol of `AGENTS.md`).
+   working tree. Only with explicit approval: set `done` in `feature_list.json`,
+   move the summary to `progress/history.md`, delete the feature's
+   `progress/{spec,tests,impl,review}_<name>.md` artifacts and launch
+   `github-handler` for the atomic commits (the §6 close protocol of
+   `AGENTS.md`).
 
 ### Case C — status == `spec_ready` without human approval
 
@@ -96,7 +104,9 @@ default `true`. Honor explicitly authorized no-branch/no-network direct work.
 Follow `.agents/specs.md#test-generation-and-handoff` for every behavioral cycle.
 Canonical sequence: `leader → test-generator → leader → implementer → reviewer`.
 Only test-generator owns tests, fixtures, snapshots, test assets, assertions,
-expected outputs and `progress/tests_<name>.md`; no other role edits them.
+expected outputs and `progress/tests_<name>.md`; no other role edits them while
+the feature is open. The one exception is the leader's closing cleanup, which
+deletes the feature's whole `progress/*_<name>.md` set at `done`.
 
 1. Launch generator after scope approval, before any production implementation.
    Require exact paths/names/helpers/commands, `R<n>` or acceptance coverage,

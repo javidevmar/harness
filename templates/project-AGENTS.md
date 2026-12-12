@@ -91,6 +91,14 @@ repository.
 - **Do not edit `.harness/`.** It is shared. Change the harness source and run
   `harness sync` (or re-install in vendor mode). Project facts belong in
   `.agents/` and `harness.config.json`.
+- **Inherited docs are read-only.** `CHECKPOINTS.md`, `.agents/specs.md`, the
+  agent/command prompts, `init.sh` and `specs/_template/` belong to the harness;
+  never edit them. Project additions go in the `<doc>-project.md` sibling
+  (`.agents/specs-project.md`, `CHECKPOINTS-project.md`). `harness sync`
+  restores inherited files and the validator rejects local edits.
+- **Never test documentation, layout or file names.** Docs, directory structure
+  and filenames are verified by review or the quick structural check in
+  `init.sh`, never by project tests. Tests verify behavior only.
 
 ## 4. SDD flow
 
@@ -119,8 +127,10 @@ pending → [spec-author] → spec_ready → ⏸ HUMAN → in_progress
    file.
 7. **Pause.** The user reviews the uncommitted working tree and gives explicit
    approval.
-8. With approval: the leader launches `github-handler` for atomic commits →
-   feature `done` → summary moved to `progress/history.md`.
+8. With approval: the leader sets the feature to `done`, moves the summary to
+   `progress/history.md`, deletes the feature's per-feature progress artifacts
+   (`progress/{spec,tests,impl,review}_<name>.md`; git keeps them) and launches
+   `github-handler` for the atomic commit.
 
 Details: [`.agents/specs.md`](.agents/specs.md).
 
@@ -131,11 +141,16 @@ Details: [`.agents/specs.md`](.agents/specs.md).
    (only with reviewer approval and explicit user OK).
 3. Move the summary from `progress/current.md` to the end of
    `progress/history.md`.
-4. Leave `progress/current.md` with only the template / next-step line.
-5. Commit atomically through `github-handler` — **only with explicit user
+4. Delete the feature's per-feature progress artifacts:
+   `progress/spec_<name>.md`, `progress/tests_<name>.md`,
+   `progress/impl_<name>.md` and `progress/review_<name>.md`. The spec folder
+   and the `history.md` entry are the durable record; git keeps the removed
+   files.
+5. Leave `progress/current.md` with only the template / next-step line.
+6. Commit atomically through `github-handler` — **only with explicit user
    approval**. If the commit fails, restore the previous `feature_list.json`
-   state and do not close.
-6. Do not leave temporary files, debug prints or context-free TODOs.
+   state and the removed artifacts, and do not close.
+7. Do not leave temporary files, debug prints or context-free TODOs.
 
 ## 6. If you are blocked
 
@@ -156,8 +171,9 @@ Details: [`.agents/specs.md`](.agents/specs.md).
 | Style | `.agents/style.md` | Before writing code, docs or commits |
 | Environment | `.agents/environment.md` | When setting up the environment or connections |
 | Status and roadmap | `.agents/status.md` | At the start of a session |
-| Data model (optional) | `.agents/data-model.md` | Before touching the schema or migrations |
+| DATA model (optional) | `.agents/data-model.md` | Before touching the schema or migrations |
 | Data sources (optional) | `.agents/data-sources.md` | Before downloading or interpreting external data |
+| SDD project additions | `.agents/specs-project.md` | When the base SDD doc does not cover a project rule |
 
 If the project has more components, add nested `AGENTS.md` files (one per
 component) and route them here. Keep them consistent with this file.

@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -36,6 +37,12 @@ PROJECT_TEMPLATES = [
     ("agents/status.md", ".agents/status.md"),
     ("progress/current.md", "progress/current.md"),
     ("progress/history.md", "progress/history.md"),
+]
+
+# Project-owned siblings for inherited docs. Created once, never overwritten.
+PROJECT_DOC_TEMPLATES = [
+    ("CHECKPOINTS-project.md", "CHECKPOINTS-project.md"),
+    ("agents/specs-project.md", ".agents/specs-project.md"),
 ]
 
 SHARED = [
@@ -106,6 +113,18 @@ def write_project_template(
             raise SystemExit(f"rendered invalid JSON for {dst}: {exc}") from exc
     dst.write_text(text, encoding="utf-8")
     print(f"[create] {rel(dst)}")
+
+
+def write_project_sibling(
+    src: Path,
+    dst: Path,
+    name: str,
+    description: str,
+) -> None:
+    """Create a project-owned `-project` sibling only when it is missing."""
+    if dst.exists() or dst.is_symlink():
+        return
+    write_project_template(src, dst, name, description, force=False)
 
 
 def copy_file(src: Path, dst: Path, force: bool) -> None:
@@ -192,6 +211,21 @@ def ensure_gitignore(target: Path, mode: str) -> None:
         )
 
 
+def shared_hashes(target: Path) -> dict[str, str]:
+    """Record the inherited files so the validator can reject local edits."""
+    relatives = list(SHARED) + [".harness/bin/validate.py"]
+    relatives += [
+        str(path.relative_to(target))
+        for path in sorted((target / ".harness" / "schema").glob("*.json"))
+    ]
+    hashes: dict[str, str] = {}
+    for relative in relatives:
+        path = target / relative
+        if path.is_file():
+            hashes[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashes
+
+
 def write_vendor_marker(target: Path) -> None:
     directory = target / ".harness"
     directory.mkdir(parents=True, exist_ok=True)
@@ -199,6 +233,7 @@ def write_vendor_marker(target: Path) -> None:
         "mode": "vendor",
         "harness_version": HARNESS_VERSION,
         "updated": date.today().isoformat(),
+        "shared": shared_hashes(target),
     }
     (directory / "VENDOR").write_text(
         json.dumps(marker, indent=2) + "\n", encoding="utf-8"
@@ -216,6 +251,28 @@ def prepare_vendor_harness_dir(target: Path, force: bool) -> None:
         directory.unlink()
     elif directory.exists() and not directory.is_dir():
         raise SystemExit(f"{directory} exists and is not a directory")
+
+
+def warn_divergent_shared(target: Path) -> None:
+    """Warn before sync overwrites inherited docs a project edited locally."""
+    divergent: list[str] = []
+    for relative in SHARED:
+        current = target / relative
+        source = ROOT / relative
+        if (
+            current.is_file()
+            and source.is_file()
+            and current.read_bytes() != source.read_bytes()
+        ):
+            divergent.append(relative)
+    if not divergent:
+        return
+    print("[warn]   sync will overwrite inherited files with local changes:")
+    for relative in divergent:
+        path = Path(relative)
+        sibling = path.with_name(f"{path.stem}-project.md")
+        print(f"         {relative} -> {sibling}")
+    print("         Move the project content to the sibling first (see README).")
 
 
 def install_shared(target: Path, mode: str, force_shared: bool) -> None:
@@ -255,6 +312,14 @@ def install(
             name,
             description,
             force_project,
+        )
+
+    for src_relative, dst_relative in PROJECT_DOC_TEMPLATES:
+        write_project_sibling(
+            TEMPLATES / src_relative,
+            target / dst_relative,
+            name,
+            description,
         )
 
     copy_tree(ROOT / "specs" / "_template", target / "specs" / "_template", force_project)
@@ -299,6 +364,9 @@ def detect_mode(target: Path) -> str | None:
         return "link"
     if (harness_dir / "VENDOR").is_file():
         return "vendor"
+    if (harness_dir / "bin" / "validate.py").is_file():
+        # Legacy copy install from before the VENDOR marker; sync upgrades it.
+        return "vendor"
     return None
 
 
@@ -333,8 +401,8 @@ def cmd_init(args: argparse.Namespace) -> int:
         with_optional=parse_with(args.with_),
     )
     print("\nNext:")
-    print("  1. Fill AGENTS.md (golden rule), .agents/*.md and harness.config.json checks.")
-    print("  2. Run ./init.sh.")
+    print("  1. Fill AGENTS.md and the *-project.md siblings; inherited docs stay read-only.")
+    print("  2. Fill harness.config.json checks, .agents/*.md and run ./init.sh.")
     print("  3. In OpenCode, use /next-feature to start the next pending feature.")
     return 0
 
@@ -350,6 +418,8 @@ def cmd_sync(args: argparse.Namespace) -> int:
     config = read_config(target)
     name = config.get("project") or target.name
     description = config.get("description") or "TODO: describe this project."
+    if mode == "vendor":
+        warn_divergent_shared(target)
     install(
         target,
         mode,

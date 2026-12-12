@@ -35,6 +35,24 @@ and in each feature's `acceptance` list in `feature_list.json`. The
 `spec-author` reads those and absorbs into the spec whatever the feature needs;
 a spec references only topic docs, sibling specs and code.
 
+## Inherited docs and `-project` siblings
+
+The harness owns this file, [`../CHECKPOINTS.md`](../CHECKPOINTS.md), the
+`.opencode/agents/*` prompts, `.opencode/commands/*`, `init.sh` and
+`specs/_template/`. In a target project they are **read-only**: never edit them.
+`harness sync` restores them and the validator rejects local changes.
+
+Project-specific additions go in the sibling file with the `-project` suffix in
+the same directory: `.agents/specs-project.md` extends this file and
+`CHECKPOINTS-project.md` extends the checklist. The installer creates them once
+and never overwrites them; sync keeps them. Agents read the sibling after the
+base doc when it exists, and the base remains the single shared policy. Agent
+prompts, commands and `init.sh` are harness-only and have no project sibling;
+project behavior is configured in `opencode.json` and `harness.config.json`.
+
+Feature specs under `specs/<NNN>_<name>/` are project-authored and need no
+sibling.
+
 ## Vertical slices (default)
 
 A vertical slice is the default scope: a feature should be one thin, demoable
@@ -167,8 +185,16 @@ Neither this workflow nor commit/push approval implies merge permission.
 | `pending` | No spec yet. The `spec-author` is the first actor. |
 | `spec_ready` | Spec written. Waiting for human approval. Do not touch code. |
 | `in_progress` | Scope approved. Test-generator/implementer cycle active. |
-| `done` | Green checks, `reviewer` approved, the user reviewed the working tree, commits made and session closed. |
+| `done` | Green checks, `reviewer` approved, the user reviewed the working tree, commits made, session closed and the feature's per-feature progress artifacts deleted. |
 | `blocked` | Stuck. The reason lives in `progress/current.md` or `progress/spec_<name>.md`. |
+
+When a feature reaches `done`, the leader deletes its per-feature progress
+artifacts — `progress/spec_<name>.md`, `progress/tests_<name>.md`,
+`progress/impl_<name>.md` and `progress/review_<name>.md` — as part of the
+closing change, before the atomic commit. The spec folder and the
+`progress/history.md` entry remain the durable record; git history keeps the
+removed files. This cleanup is the only exception to test-generator ownership of
+`progress/tests_<name>.md`.
 
 A feature is SDD when `"sdd": true`. If the field is omitted, `sdd.default` in
 `harness.config.json` applies (default `true`). Set `"sdd": false` only for work
@@ -219,6 +245,11 @@ the full persistent contract to `progress/tests_<name>.md`. The contract include
   baselines for existing tests/assets in scope, not merely changes against HEAD.
 - For docs-only work without behavior, explicitly approved and explained N/A
   instead of invented RED. Behavioral work always needs actual RED.
+- Documentation, directory structure and file names are never tested: no test
+  asserts that docs exist, their content or the repository layout. Verify them
+  by review, or with the quick structural check in `init.sh`
+  (`.harness/bin/validate.py`); tests only verify behavior (code, SQL, BFF,
+  schema).
 
 For SDD work the generator also writes `specs/<NNN>_<name>/tests.md`, one row
 per requirement/task with the test(s) that prove it, refreshed on every

@@ -37,8 +37,10 @@ followed by the feature `name`:
 ## Protocol
 
 1. Read `AGENTS.md`, `.agents/specs.md`, `.agents/architecture.md`,
-   `.agents/conventions.md`, `.agents/style.md` and, if the feature touches the
-   data model, `.agents/data-model.md`.
+   `.agents/conventions.md`, `.agents/style.md`, the `-project.md` siblings
+   (`.agents/specs-project.md`, `CHECKPOINTS-project.md`) and, if the feature
+   touches the data model, `.agents/data-model.md`. Inherited harness docs are
+   read-only: never edit them; project-specific rules belong in `-project.md`.
 2. Verify the leader-selected feature is the next eligible `pending` feature
    with `"sdd": true` (or omitted `sdd` when `sdd.default` is true). For a shared
    `initiative`, follow ascending feature `id`: predecessor review/user gates

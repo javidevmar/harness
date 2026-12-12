@@ -12,6 +12,7 @@ CHECKPOINTS.md and the reviewer agent.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -22,6 +23,9 @@ from typing import Any
 
 DEFAULT_STATUSES = {"pending", "spec_ready", "in_progress", "done", "blocked"}
 FEATURE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+SPEC_DIR_RE = re.compile(r"^\d{3}_[a-z0-9][a-z0-9_-]*$")
+SPEC_FILES = {"requirements", "design", "tasks", "tests"}
+PROJECT_DOCS = ("CHECKPOINTS.md", ".agents/specs.md")
 REQUIREMENT_RE = re.compile(r"^##\s+R(\d+)\b", re.MULTILINE)
 TASK_RE = re.compile(r"^-\s+\[[ xX]\]\s+T(\d+)\b", re.MULTILINE)
 UNCHECKED_TASK_RE = re.compile(r"^-\s+\[\s\]\s+T\d+\b", re.MULTILINE)
@@ -79,6 +83,18 @@ def read_json(path: Path) -> Any:
 def queue_enabled(config: dict[str, Any]) -> bool:
     """Targets use a feature queue by default; the harness source repo opts out."""
     return config.get("feature_queue", True) is not False
+
+
+def project_sibling(relative: str) -> str:
+    """Return the project-owned `-project.md` sibling of an inherited doc."""
+    path = Path(relative)
+    return str(path.with_name(f"{path.stem}-project.md"))
+
+
+def installed_target(root: Path) -> bool:
+    """The harness source repo has no `.harness`, so it needs no siblings."""
+    harness_dir = root / ".harness"
+    return harness_dir.exists() or harness_dir.is_symlink()
 
 
 def normalize_commands(items: Any) -> list[dict[str, Any]]:
@@ -185,6 +201,8 @@ def check_required_files(root: Path, config: dict[str, Any], report: Report) -> 
         required.extend(
             [feature_list, f"{progress}/current.md", f"{progress}/history.md"]
         )
+    if installed_target(root):
+        required.extend(project_sibling(doc) for doc in PROJECT_DOCS)
 
     missing = 0
     for relative in required:
@@ -199,6 +217,81 @@ def check_required_files(root: Path, config: dict[str, Any], report: Report) -> 
         path = root / relative
         if path.is_file() and not path.read_text(encoding="utf-8").strip():
             report.fail(f"file is empty: {relative}")
+
+
+def validate_structure(
+    root: Path, config: dict[str, Any], report: Report
+) -> None:
+    """Cheap layout/name checks; documentation is verified by review, not tests."""
+    paths = config.get("paths") if isinstance(config.get("paths"), dict) else {}
+    specs_dir = root / paths.get("specs", "specs")
+    if not specs_dir.is_dir():
+        return
+    problems = 0
+    for child in sorted(specs_dir.iterdir()):
+        if not child.is_dir() or child.name == "_template":
+            continue
+        if not SPEC_DIR_RE.match(child.name):
+            report.fail(
+                f"specs/{child.name}: folder must be '<NNN>_<snake_case name>'"
+            )
+            problems += 1
+            continue
+        if child.name.startswith("000_"):
+            report.fail(f"specs/{child.name}: feature ids start at 001")
+            problems += 1
+        for item in sorted(child.iterdir()):
+            if item.is_dir():
+                report.fail(f"specs/{child.name}/{item.name}: unexpected directory")
+                problems += 1
+            elif (
+                item.suffix == ".md"
+                and item.stem not in SPEC_FILES
+                and not item.stem.endswith("-project")
+            ):
+                report.warn(f"specs/{child.name}/{item.name}: unexpected spec file")
+    if problems == 0:
+        report.ok("spec folders follow <NNN>_<name>")
+
+
+def validate_shared_docs(root: Path, report: Report) -> None:
+    """Inherited docs are read-only; project additions use `-project` siblings."""
+    harness_dir = root / ".harness"
+    if harness_dir.is_symlink():
+        report.ok("shared docs are symlinked into the harness source (read-only)")
+        return
+    marker_path = harness_dir / "VENDOR"
+    if not marker_path.is_file():
+        report.ok("not an installed target (harness source)")
+        return
+    try:
+        marker = read_json(marker_path)
+    except ValueError as exc:
+        report.fail(str(exc))
+        return
+    shared = marker.get("shared") if isinstance(marker, dict) else None
+    if not isinstance(shared, dict) or not shared:
+        report.warn("no shared-file manifest; run `harness sync` to create it")
+        return
+    modified: list[str] = []
+    for relative, expected in shared.items():
+        path = root / relative
+        if not path.is_file() or not isinstance(expected, str):
+            continue
+        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            modified.append(relative)
+    if not modified:
+        report.ok(f"inherited docs unchanged ({len(shared)})")
+        return
+    for relative in sorted(modified):
+        if relative.startswith(".harness/"):
+            hint = "run `harness sync` to restore it"
+        else:
+            hint = (
+                f"move project content to {project_sibling(relative)} "
+                "and run `harness sync`"
+            )
+        report.fail(f"inherited harness file was modified: {relative}; {hint}")
 
 
 def validate_config(
@@ -395,6 +488,18 @@ def validate_feature_list(
         if status == "blocked" and not feature.get("notes"):
             report.warn(f"{label}: blocked without a 'notes' reason")
 
+        if status == "done" and name_ok:
+            leftovers = [
+                f"{prefix}_{name}.md"
+                for prefix in ("spec", "tests", "impl", "review")
+                if (progress_dir / f"{prefix}_{name}.md").is_file()
+            ]
+            if leftovers:
+                report.fail(
+                    f"{label}: done feature still has per-feature progress "
+                    f"artifacts ({', '.join(leftovers)}); delete them when closing"
+                )
+
         if not sdd_flag or status not in {"spec_ready", "in_progress", "done"}:
             continue
         if not name_ok:
@@ -438,27 +543,6 @@ def validate_feature_list(
                 report.fail(
                     f"{label}: done feature still has {len(unchecked)} unchecked task(s)"
                 )
-            for artifact in (
-                progress_dir / f"impl_{name}.md",
-                progress_dir / f"review_{name}.md",
-            ):
-                if not artifact.is_file():
-                    report.fail(f"{label}: missing {artifact.name}")
-            review_path = progress_dir / f"review_{name}.md"
-            if review_path.is_file():
-                verdict = re.search(
-                    r"(?:verdict|veredicto)\s*:?\s*\**\s*"
-                    r"(APPROVED|CHANGES_REQUESTED)",
-                    review_path.read_text(encoding="utf-8"),
-                    re.IGNORECASE,
-                )
-                if verdict is None:
-                    report.fail(
-                        f"{label}: {review_path.name} has no "
-                        "'Verdict: APPROVED | CHANGES_REQUESTED' line"
-                    )
-                elif verdict.group(1).upper() != "APPROVED":
-                    report.fail(f"{label}: review verdict is not APPROVED")
 
         mentioned = referenced_requirements(tasks_text)
         for requirement_id in requirement_ids:
@@ -537,6 +621,12 @@ def main() -> int:
 
     report.section("Files")
     check_required_files(root, config, report)
+
+    report.section("Structure")
+    validate_structure(root, config, report)
+
+    report.section("Shared docs")
+    validate_shared_docs(root, report)
 
     report.section("Config")
     validate_config(config, report, require_checks=args.run_checks)

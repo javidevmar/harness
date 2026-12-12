@@ -15,6 +15,9 @@ true for the current working tree, not that it was true at some point.
 - [ ] The two commands exist in `.opencode/commands/`: `next-feature`,
       `close-session`.
 - [ ] `./init.sh` exits with code 0.
+- [ ] In a target, `CHECKPOINTS-project.md` and `.agents/specs-project.md`
+      exist; inherited harness docs are unmodified (the validator rejects local
+      edits).
 
 ## C2 — State is coherent (target projects, `feature_queue: true`)
 
@@ -54,8 +57,11 @@ true for the current working tree, not that it was true at some point.
 - [ ] Test corrections/additional coverage went through leader to test-generator
       before refreshed handoff/resume; implementer never edited tests/handoff.
 - [ ] CI is green for the working branch, if CI exists.
-- [ ] Manual checks are reproducible and documented in
-      `progress/impl_<name>.md`.
+- [ ] Documentation, directory structure and file names are never tested: no
+      test asserts files exist, their content or the layout. The model checks
+      them before creating files and `init.sh` runs the quick structural check.
+- [ ] Manual checks are reproducible and documented in the implementation
+      report before closing.
 
 ## C5 — The session closed well
 
@@ -85,9 +91,10 @@ true for the current working tree, not that it was true at some point.
 - [ ] Every task in `tasks.md` is `[x]` for a `done` feature. If a task cannot
       be completed, amend the spec and get reviewer approval; do not leave an
       unchecked box.
-- [ ] `progress/impl_<name>.md` contains the `R<n> → test` map.
-- [ ] `progress/review_<name>.md` exists and the reviewer verdict is
-      `APPROVED`.
+- [ ] Before the feature reaches `done`, `progress/impl_<name>.md` contains the
+      `R<n> → test` map and `progress/review_<name>.md` records the `APPROVED`
+      verdict; the leader deletes the feature's whole `progress/*_<name>.md`
+      set at `done`.
 
 ## C7 — Optional epics and branch/PR evidence
 
@@ -111,6 +118,7 @@ true for the current working tree, not that it was true at some point.
 
 ## Project-specific checkpoints
 
-Add project-specific conditions here or in `.agents/conventions.md`. Keep them
-objective and executable where possible. The generic boxes above are the floor,
-not the ceiling.
+Add project-specific conditions to `CHECKPOINTS-project.md`, in `.agents/`
+project docs or in `harness.config.json` checks. This file is inherited from the
+harness and is read-only. Keep additions objective and executable where possible;
+the generic boxes above are the floor, not the ceiling.

@@ -37,6 +37,7 @@ build commands.
 | `bin/validate.py` | Structural validation + configured setup/check runner. |
 | `bin/harness` | Installer/linker/sync/doctor for target repositories. |
 | `bin/selftest.py` | End-to-end check of the installer and validator. |
+| `*-project.md` (target) | Project-owned additions to inherited docs (`.agents/specs-project.md`, `CHECKPOINTS-project.md`); created once, never overwritten. |
 | `templates/` | Project-owned files rendered into targets. |
 | `schema/` | JSON schemas for `feature_list.json` and `harness.config.json`. |
 
@@ -60,6 +61,8 @@ harness repo
    .harness → harness repo              copies shared assets
    symlinks for shared files            + .harness/bin/validate.py
    project files rendered               project files rendered
+   `-project.md` siblings               `.harness/VENDOR` hashes
+                                        inherited files
 ```
 
 ### Feature lifecycle
@@ -83,6 +86,7 @@ specs/<NNN>_<name>/  ──approved──▶  generator RED → leader handoff �
                      │
                      ▼
           progress/history.md + done
+          (per-feature progress artifacts deleted)
 ```
 
 ## Repository map
