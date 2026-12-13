@@ -412,7 +412,8 @@ project-local tailored copies/configuration rather than editing through links).
 ├── .agents/                  # articles, topic docs and the gh-stack skill
 ├── .opencode/                # shared agents and commands
 ├── bin/
-│   ├── harness               # installer / linker / sync / doctor
+│   ├── harness               # thin CLI entry (installer / linker / sync / doctor)
+│   ├── harness_lib/          # CLI modules: constants, file ops, install, commands
 │   ├── validate.py           # harness + check runner
 │   └── selftest.py           # one runnable check for the harness itself
 ├── schema/                   # JSON schemas

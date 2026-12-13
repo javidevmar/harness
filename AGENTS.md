@@ -209,8 +209,8 @@ When you change a shared asset:
 4. Add or update the self-test in `bin/selftest.py` when the change is
    non-trivial.
 5. If a shared doc accepts project additions, add its `-project.md` template to
-   `templates/` and `PROJECT_DOC_TEMPLATES` in `bin/harness`; sync must never
-   overwrite the sibling.
+   `templates/` and `PROJECT_DOC_TEMPLATES` in `bin/harness_lib/constants.py`;
+   sync must never overwrite the sibling.
 6. Run `./init.sh`. It must be green.
 7. In linked targets, run `harness sync <target>`; in vendored targets, the
    user decides when to sync.

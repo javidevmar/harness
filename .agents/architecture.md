@@ -105,7 +105,8 @@ specs/<NNN>_<name>/  ──approved──▶  generator RED → leader handoff �
 │   ├── agents/
 │   └── commands/
 ├── bin/
-│   ├── harness
+│   ├── harness                 # thin CLI entry
+│   ├── harness_lib/            # installer/sync/doctor modules
 │   ├── selftest.py
 │   └── validate.py
 ├── schema/
