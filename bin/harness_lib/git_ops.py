@@ -30,6 +30,7 @@ CONVENTIONAL_RE = re.compile(
 FEATURE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 DEFAULT_PROTECTED = ("main", "master", "development")
 DEFAULT_BRANCHES = ("development", "main", "master")
+BRANCH_PREFIXES = ("feature", "chore", "fix", "docs", "refactor")
 
 Result = tuple[bool, dict[str, Any]]
 
@@ -189,9 +190,8 @@ def _stack_chains(target: Path) -> list[dict[str, Any]] | None:
 
 
 def _prepare_stack(
-    target: Path, feature: str, base: str, remote: str | None
+    target: Path, branch: str, base: str, remote: str | None
 ) -> Result:
-    branch = f"feature/{feature}"
     branches = _stack_chains(target) or []
     predecessor: dict[str, Any] | None = None
     for item in reversed(branches):
@@ -241,11 +241,17 @@ def git_prepare(
     initiative: str | None = None,
     remote: str | None = None,
     base: str | None = None,
+    prefix: str = "feature",
     approved: bool = False,
 ) -> Result:
     """Prepare the feature branch (or epic stack layer) from an updated base."""
     if not approved:
         return _ko("explicit user approval (--approved) is required")
+    if prefix not in BRANCH_PREFIXES:
+        return _ko(
+            f"invalid branch prefix '{prefix}': choose from "
+            f"{', '.join(BRANCH_PREFIXES)}"
+        )
     if not FEATURE_NAME_RE.match(feature):
         return _ko(
             f"invalid feature name '{feature}': must match "
@@ -296,7 +302,7 @@ def git_prepare(
         return _ko(error)
     base_sha = _out(_git(target, "rev-parse", resolved_base))
 
-    branch = f"feature/{feature}"
+    branch = f"{prefix}/{feature}"
     if _local_branch(target, branch):
         return _ko(f"branch {branch} already exists")
 
@@ -307,7 +313,7 @@ def git_prepare(
         if extension.returncode != 0 or "gh-stack" not in listing:
             return _ko("gh-stack extension not installed")
         stack_ok, stack_payload = _prepare_stack(
-            target, feature, resolved_base, chosen_remote
+            target, branch, resolved_base, chosen_remote
         )
         if not stack_ok:
             return False, stack_payload
@@ -389,6 +395,40 @@ def git_commit(
     return _ok(sha=sha, branch=branch, message=message)
 
 
+def _merged_pr_number(target: Path, branch: str) -> int | None:
+    """Return a merged PR number when `branch` has a merged PR and no open PR."""
+    listed = _run(
+        [
+            "gh",
+            "pr",
+            "list",
+            "--head",
+            branch,
+            "--state",
+            "all",
+            "--json",
+            "number,state",
+        ],
+        target,
+    )
+    if listed.returncode != 0:
+        return None
+    try:
+        prs = json.loads(listed.stdout or "[]")
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(prs, list):
+        return None
+    if any(isinstance(pr, dict) and pr.get("state") == "OPEN" for pr in prs):
+        return None
+    for pr in prs:
+        if isinstance(pr, dict) and pr.get("state") == "MERGED":
+            number = pr.get("number")
+            if isinstance(number, int):
+                return number
+    return None
+
+
 def git_push(
     target: Path,
     *,
@@ -396,7 +436,7 @@ def git_push(
     stack: bool = False,
     approved: bool = False,
 ) -> Result:
-    """Push the current branch; never a protected branch."""
+    """Push the current branch; never a protected branch or merged-PR branch."""
     if not approved:
         return _ko("explicit user approval (--approved) is required")
     target = Path(target).resolve()
@@ -405,6 +445,13 @@ def git_push(
         return _ko("no current branch (detached HEAD)")
     if branch in _protected_branches(target):
         return _ko(f"refusing to push protected branch '{branch}'")
+    if not stack:
+        merged_pr = _merged_pr_number(target, branch)
+        if merged_pr is not None:
+            return _ko(
+                f"branch '{branch}' already has a merged PR (#{merged_pr}); "
+                "prepare a new branch from the updated base instead"
+            )
 
     if stack:
         push = _run(["gh", "stack", "push", "--remote", remote], target)
@@ -585,6 +632,12 @@ def _add_commands(sub: argparse._SubParsersAction) -> None:
     prepare.add_argument("--initiative", help="epic name; build a gh stack")
     prepare.add_argument("--remote")
     prepare.add_argument("--base")
+    prepare.add_argument(
+        "--prefix",
+        default="feature",
+        choices=BRANCH_PREFIXES,
+        help="branch name prefix (default: feature)",
+    )
 
     commit = sub.add_parser(
         "commit", parents=[common], help="stage and create the atomic commit"
@@ -633,6 +686,7 @@ def _dispatch(args: argparse.Namespace) -> int:
             initiative=args.initiative,
             remote=args.remote,
             base=args.base,
+            prefix=args.prefix,
             approved=args.approved,
         )
     elif command == "commit":

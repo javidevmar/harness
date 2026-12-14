@@ -29,7 +29,7 @@ over a new style guide.
 
 ## Commits
 
-- Git/GitHub mutations run only through `.harness/bin/harness git ...
+- Git/GitHub mutations run only through the machine-installed `harness git ...
   --approved`, from leader context after explicit approval.
 - Conventional commits, imperative mood, English: TODO if different. The CLI
   validates the subject mechanically.
@@ -40,7 +40,7 @@ over a new style guide.
 ## Branches and PRs
 
 - `feature/<name>` from the safely updated selected base via
-  `.harness/bin/harness git prepare ... --approved`; see
+  `harness git prepare ... --approved`; see
   [epic-workflow](skills/epic-workflow/SKILL.md).
 - One feature per branch.
 - Stacked features: one linear `gh stack`, one layer per feature; branch from

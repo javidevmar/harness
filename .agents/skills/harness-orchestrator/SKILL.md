@@ -62,12 +62,21 @@ pre-commit human gate.
   features do not share an `initiative`, each runs in its own isolated worktree,
   and each writes state to `progress/active/<name>.md` instead of colliding on
   `progress/current.md`. Same-epic features stay strictly sequential.
+- **Worktree location & mandatory cleanup after every run:** all worktrees
+  for projects using the harness live under
+  `~/.agents/worktrees/<repo>/<name>` — never in sibling directories next to
+  the repository. Clean up every worktree immediately once its run finishes
+  (integrate or discard changes, then remove and prune the worktree; in
+  Antigravity also `kill` finished children via `manage_subagents`, and in
+  T3 Code settle/clean up finished worktree runs via host lifecycle tools).
+  Check `git worktree list` before closing so no orphaned worktree is ever
+  left behind in any repository.
 
 ## Mechanical gate and deterministic git
 
 - Let `./init.sh --strict` handle mechanical verification (`test-lock verify`,
   `## Slice`, `tests.md` coverage, protected paths and project checks) so
   reviewers focus on semantic quality.
-- Run all git/GitHub mutations through `.harness/bin/harness git ... --approved`
+- Run all git/GitHub mutations through the machine-installed `harness git ... --approved`
   (`bin/harness` in the source repo) only after explicit user permission for
   that exact operation. Follow `epic-workflow` and `session-close`.

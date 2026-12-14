@@ -1,0 +1,286 @@
+# Harness CLI Documentation
+
+> **Source-repository documentation only.** `docs/` lives exclusively in the
+> harness source repository and is **always excluded from every target
+> installation** (both `vendor` and `link` modes). Target repositories never
+> receive a `docs/` directory or `.harness/docs/`.
+
+This guide explains how the `harness` CLI works from first-time setup through
+day-to-day Spec Driven Development (SDD) feature work and harness
+self-verification.
+
+All scripts under `bin/` and `bin/harness_lib/` use **Python 3.10+ standard
+library only** (plus `bash`, `git`, `gh`, and optionally `gh-stack` for epic
+stacks).
+
+---
+
+## End-to-End Lifecycle Flow
+
+```mermaid
+flowchart TD
+    A["1. Machine setup: symlink bin/harness onto PATH"] --> B["2. Initialize target: harness init --mode link|vendor --runners ..."]
+    B --> C["3. Maintain target: harness sync / harness doctor"]
+    C --> D["4a. Prepare branch: harness git prepare --approved"]
+    D --> E["4b. Lock tests: harness test-lock create & verify"]
+    E --> F["4c. Run gate: ./init.sh (runs validate.py --run-checks)"]
+    F --> G["4d. Commit: harness git commit --approved"]
+    G --> H["4e. Push & PR: harness git push / pr --approved"]
+    H --> I["4f. Epic stack sync: harness git sync-stack --approved"]
+    I -.-> C
+    A -. "Harness source repo only" .-> J["5. Self-verify: ./init.sh --strict --check-protected-paths"]
+```
+
+### 1. Machine-Level CLI Installation (once per machine)
+
+The `harness` CLI stays on your machine and is **never vendored** into target
+repositories. Symlink `bin/harness` into a directory on your `PATH`:
+
+```bash
+mkdir -p ~/.local/bin
+ln -sf /path/to/harness/bin/harness ~/.local/bin/harness
+harness --version
+```
+
+`bin/harness` resolves its own real path (`Path(__file__).resolve()`), so it
+always finds `bin/harness_lib/`, `templates/`, `adapters/`, and `schema/` in
+the harness source checkout regardless of which directory you run it from.
+
+### 2. Target Initialization
+
+Initialize any target repository in `link` mode (default, recommended for local
+work on macOS/Linux) or `vendor` mode (self-contained copy, recommended for CI
+or Windows):
+
+```bash
+# Link mode (default)
+harness init /path/to/target --name my-project --runners t3-code,opencode
+
+# Vendor mode (self-contained)
+harness init /path/to/target --name my-project --mode vendor --runners t3-code
+
+# Optional project docs and overwrite flags
+harness init . --runners antigravity --with data-model,data-sources --force
+```
+
+`--runners` accepts one or more of `t3-code`, `antigravity`, `opencode`, and
+`generic` (comma-separated or repeated). In an interactive terminal (`TTY`),
+omitting `--runners` prompts you to choose; in non-interactive shells,
+`--runners` is required and `init` fails closed without writing any files.
+
+#### What gets installed vs. machine-level vs. excluded
+
+| Category | Link mode | Vendor mode | Notes |
+| --- | --- | --- | --- |
+| **Project-owned files** (`AGENTS.md`, `harness.config.json`, `feature_list.json`, `.agents/{architecture,conventions,style,environment,status}.md`, `progress/{current,history}.md`, `specs/_template/`, plus `opencode.json` for `opencode`) | Rendered copies | Rendered copies | Never overwritten by `sync`; `init --force` overwrites. |
+| **Project sibling docs** (`.agents/specs-project.md`, `.agents/checkpoints-project.md`) | Created once | Created once | Never overwritten by `init --force` or `sync`. |
+| **Inherited shared assets** (`init.sh`, `.agents/specs.md`, `.agents/skills/**`, selected runner adapter files) | Symlinks into source repo | Real copies (hashed in `.harness/VENDOR`) | Read-only in targets; `validate.py` fails on local edits in vendor mode. |
+| **Validator & schemas** (`.harness/bin/validate.py`, `.harness/schema/*.json`) | Accessed through `.harness` symlink | Copied into `.harness/` | Standalone; `init.sh` runs `.harness/bin/validate.py`. |
+| **Machine-level CLI** (`bin/harness`, `bin/harness_lib/`) | Stays in source repo (on `PATH`) | **Never copied** (stale copies are deleted on `sync`) | Run from machine `PATH`, never vendored. |
+| **Always excluded** (`docs/`, `global-skills/`, `bin/selftest.py`, `templates/`, unselected adapters) | Never installed at `<target>/docs/` or `<target>/global-skills/` | Never installed at `<target>/docs/`, `.harness/docs/`, or `global-skills/` | Source-repository-only and machine-global assets. |
+
+### 3. Syncing & Diagnosing Targets
+
+After updating the harness source repository (or if an inherited file is
+deleted or edited in a target), refresh shared assets without touching
+project-owned files:
+
+```bash
+harness sync /path/to/target
+```
+
+- `sync` reads `runners`, `project`, and `description` from the target's
+  `harness.config.json`, detects `link` or `vendor` mode, warns if vendored
+  inherited files have local edits, refreshes all shared assets, removes any
+  legacy vendored CLI copies, cleans up obsolete inherited files (unmodified
+  files dropped from `.harness/VENDOR["shared"]` in vendor mode, or stale
+  runner symlinks pointing into the harness repo in link mode; locally edited
+  obsolete files are kept with a warning), and rewrites `.harness/VENDOR` in
+  vendor mode.
+- In vendor mode, `sync` also performs read-only git inspection and prints
+  non-blocking `[warn]` lines when the target is on a protected branch (`main`,
+  `master`, `development`, or `git.protected_branches`) or has uncommitted
+  changes. It still refreshes shared assets and exits `0`.
+- Recommended vendor upgrade workflow: update the default branch → create a
+  dedicated `chore/<name>` branch with
+  `harness git prepare sync_harness --prefix chore --approved` → run
+  `harness sync /path/to/target` → reconcile warnings and project files → run
+  `./init.sh --strict` → open a PR and merge it into the default branch. Link
+  mode only needs a branch/PR when tracked files or symlinks change.
+
+To inspect a target installation without modifying anything:
+
+```bash
+harness doctor /path/to/target
+harness doctor /path/to/target --run-checks --strict
+```
+
+- `doctor` runs the target's `.harness/bin/validate.py` (or `bin/validate.py`
+  in the source repository). Without `--run-checks`, it validates structure,
+  config, shared docs, queue, locks, and bitácora; with `--run-checks`, it also
+  executes `setup` and `checks` from `harness.config.json`.
+
+### 4. Feature Lifecycle Commands During SDD Work
+
+During feature delivery, every state-changing git/GitHub operation goes through
+`harness git ... --approved`, and test integrity is enforced through
+`harness test-lock` plus `./init.sh`.
+
+1. **Prepare a feature branch or epic stack layer** (clean tree required):
+   ```bash
+   # Standalone feature branch: feature/<name> from updated development/main/master
+   harness git prepare user_login --remote origin --approved
+
+   # Dedicated maintenance branch for harness upgrades (chore/<name>)
+   harness git prepare sync_harness --prefix chore --remote origin --approved
+
+   # Epic stack layer (requires gh-stack extension)
+   harness git prepare user_login --initiative auth --remote origin --approved
+   ```
+   `--prefix` accepts `feature` (default), `chore`, `fix`, `docs`, or
+   `refactor` and produces `<prefix>/<name>`. Pass `--base <branch>` to pin the
+   base branch explicitly, `--target <dir>` to operate on another directory, or
+   `--json` for machine-readable output.
+
+2. **Lock tests and run the executable gate**:
+   ```bash
+   # test-generator hashes tests, specs/<NNN>_<name>/tests.md, and progress/tests_<name>.md
+   harness test-lock create user_login \
+     --files tests/test_login.py \
+     --deleted tests/test_legacy_login.py
+
+   # leader verifies lock before handing off to implementer
+   harness test-lock verify user_login
+
+   # executable gate: validates structure, re-verifies in_progress locks, runs checks
+   ./init.sh
+   ./init.sh --strict --check-protected-paths
+   ```
+
+3. **Create an atomic conventional commit** (after user approves the working tree):
+   ```bash
+   # Stage explicit paths
+   harness git commit \
+     --message "feat: add user login" \
+     --files src/login.py tests/test_login.py \
+     --approved
+
+   # Or branch safely from HEAD first when reviewed work sits on a base branch
+   harness git commit \
+     --create-branch feature/user_login \
+     --message "feat: add user login" \
+     --all-tracked \
+     --approved
+   ```
+
+4. **Push the feature branch or stack** (refuses protected branches):
+   ```bash
+   # Standalone branch
+   harness git push --remote origin --approved
+
+   # Epic stack
+   harness git push --remote origin --stack --approved
+   ```
+
+5. **Open or update the Pull Request** (conventional PR title required):
+   ```bash
+   # Standalone PR (--base required)
+   harness git pr \
+     --title "feat: add user login" \
+     --body-file .git/PR_BODY.md \
+     --base development \
+     --approved
+
+   # Stacked PR (--remote required with --stack)
+   harness git pr \
+     --title "feat: add user login" \
+     --body-file .git/PR_BODY.md \
+     --remote origin \
+     --stack \
+     --approved
+   ```
+
+6. **Reconcile an epic stack after upstream changes or merges**:
+   ```bash
+   harness git sync-stack --remote origin --approved
+   ```
+
+> **Approval gate:** `--approved` is never implied. Each subcommand (`prepare`,
+> `commit`, `push`, `pr`, `sync-stack`) requires separate explicit user
+> permission and exits non-zero with `KO: <reason>` whenever a safety check
+> fails.
+
+### 5. Harness Source Self-Verification
+
+Inside the harness source repository itself (`feature_queue: false`), verify
+all assets, protected paths, and offline behavioral scenarios with:
+
+```bash
+./init.sh --strict --check-protected-paths
+```
+
+`./init.sh` runs `bin/validate.py . --run-checks --strict --check-protected-paths`,
+which in turn executes `python3 bin/selftest.py` (configured in
+`harness.config.json`). You can also run the self-test directly:
+
+```bash
+python3 bin/selftest.py
+```
+
+---
+
+## Module & Architecture Map
+
+```mermaid
+flowchart LR
+    CLI_ENTRY["bin/harness (thin entry point)"] --> CLI["bin/harness_lib/cli.py"]
+    CLI --> CONST["constants.py"]
+    CLI --> INST["install.py"]
+    CLI --> LOCK["test_lock.py"]
+    CLI --> GIT["git_ops.py"]
+    CLI -. "doctor (subprocess)" .-> VAL["bin/validate.py (standalone)"]
+    INST --> CONST
+    INST --> FILES["files.py"]
+    FILES --> CONST
+    INIT_SH["init.sh (target & source)"] --> VAL
+    SELF["bin/selftest.py (offline tests)"] --> CLI_ENTRY
+    SELF --> VAL
+    SELF --> INIT_SH
+```
+
+| Script | Scope | Role |
+| --- | --- | --- |
+| `bin/harness` | Machine-level CLI | Executable entry point; disables bytecode, adds `bin/` to `sys.path`, calls `harness_lib.cli.main()`. |
+| `bin/harness_lib/__init__.py` | Machine-level CLI | Package marker for `harness_lib`. |
+| `bin/harness_lib/cli.py` | Machine-level CLI | Top-level `argparse` router (`init`, `sync`, `doctor`, `test-lock`, `git`). |
+| `bin/harness_lib/constants.py` | Machine-level CLI | Version, source paths, valid runners, template/shared file lists, deduplication helpers. |
+| `bin/harness_lib/files.py` | Machine-level CLI | Template rendering, copying, symlinking, and `.gitignore` updates. |
+| `bin/harness_lib/install.py` | Machine-level CLI | Target `init`/`sync` orchestration, runner parsing, `.harness/VENDOR` hashes, mode detection. |
+| `bin/harness_lib/test_lock.py` | Machine-level CLI | Creates and verifies SHA-256 test-handoff manifests (`progress/tests_<feature>.lock.json`). |
+| `bin/harness_lib/git_ops.py` | Machine-level CLI | Deterministic, approval-gated `git` and `gh` / `gh-stack` operations. |
+| `bin/validate.py` | Source & targets (`.harness/bin/validate.py`) | Standalone structural validator, lock verifier, protected-path guard, and check runner. |
+| `bin/selftest.py` | Source repo only | Offline end-to-end behavioral test suite using temporary directories. |
+
+---
+
+## Per-Script Documentation Index
+
+- [`bin/harness`](scripts/harness.md) — Executable CLI wrapper
+- [`bin/validate.py`](scripts/validate.md) — Standalone harness validator and check runner
+- [`bin/selftest.py`](scripts/selftest.md) — Offline behavioral self-test suite
+- [`bin/harness_lib/__init__.py`](scripts/harness_lib_init.md) — `harness_lib` package overview
+- [`bin/harness_lib/cli.py`](scripts/cli.md) — Subcommand parser and command handlers
+- [`bin/harness_lib/constants.py`](scripts/constants.md) — Version, paths, runners, and asset manifests
+- [`bin/harness_lib/files.py`](scripts/files.md) — Rendering, file copy, symlink, and `.gitignore` helpers
+- [`bin/harness_lib/install.py`](scripts/install.md) — Installation, sync, mode detection, and vendor manifest logic
+- [`bin/harness_lib/test_lock.py`](scripts/test_lock.md) — SHA-256 test-handoff lock creation and verification
+- [`bin/harness_lib/git_ops.py`](scripts/git_ops.md) — Approval-gated deterministic `git` and `gh` executor
+
+---
+
+## Maintenance Rule
+
+Whenever any script under `bin/` or `bin/harness_lib/` is added, modified, or
+removed, update this file and the matching doc in `docs/scripts/` **in the same
+change** (see [`../AGENTS.md`](../AGENTS.md) and
+[`../.agents/conventions.md`](../.agents/conventions.md)).

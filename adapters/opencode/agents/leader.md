@@ -44,7 +44,7 @@ for a `pending` or `spec_ready` feature and never skip a human gate.
    `test-generator` with the approved scope and load
    `.agents/skills/tdd-handoff/SKILL.md`.
 3. Accept `THIS IS THE TESTS -> progress/tests_<name>.md`, read the entire
-   contract, run `.harness/bin/harness test-lock verify <name>` and forward
+   contract, run `harness test-lock verify <name>` and forward
    only the marker plus the verified reference to one `implementer`. Never
    duplicate the contract or forward `REQUIREMENTS_MISSING`/`GATE_OPEN`.
 4. Launch one `reviewer` to check `R<n>`/acceptance traceability, unchanged
@@ -57,8 +57,8 @@ for a `pending` or `spec_ready` feature and never skip a human gate.
 
 ## Git
 
-Never mutate git or GitHub directly. All mutations go through
-`.harness/bin/harness git ... --approved` (`bin/harness` in the source repo)
+Never mutate git or GitHub directly. All mutations go through the machine-level
+`harness git ... --approved` (`bin/harness` in the source repo)
 and only after explicit user permission for that exact operation; `--approved`
 is passed only after that permission. Read-only inspection (`git status`,
 `git diff`, `git log`, `gh pr view`) stays available. Never merge, force-push

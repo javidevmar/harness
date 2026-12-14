@@ -26,7 +26,8 @@ setup, lint, test and build commands.
 | --- | --- |
 | `AGENTS.md` | Constitution and documentation router. |
 | `.agents/specs.md` | SDD process map: structure, states, effort lanes, gates, traceability. |
-| `.agents/skills/` | One source of truth per procedure: `sdd-spec`, `tdd-handoff`, `epic-workflow`, `session-close`, `review-checklist`, `gh-stack`, and `harness-orchestrator` for native runners. |
+| `.agents/skills/` | One source of truth per procedure: `sdd-spec`, `tdd-handoff`, `epic-workflow`, `session-close`, `review-checklist`, `harness-sync`, `gh-stack`, and `harness-orchestrator` for native runners. |
+| `global-skills/` | User-global machine-level skills (`harness-init`); symlinked into `~/.agents/skills/` and always excluded from target installations. |
 | `.agents/{architecture,conventions,style,environment,status}.md` | Topic docs; harness maintenance facts or project facts. |
 | `adapters/opencode/` | Five lean OpenCode agents, two commands and `opencode.json`; installed only with the `opencode` runner. |
 | `feature_list.json` (target) | Work queue with state, `effort` and optional `initiative`. |
@@ -38,6 +39,7 @@ setup, lint, test and build commands.
 | `bin/harness_lib/` | Stdlib-only modules: constants, files, install, test-lock, git ops, CLI. |
 | `bin/validate.py` | Structural validation, lock verification, `## Slice`, `tests.md` coverage, optional protected-path check, check runner. |
 | `bin/selftest.py` | Behavioral end-to-end check: install, sync, test-lock, git CLI, invariants, runners, effort lanes. |
+| `docs/` (`docs/scripts/`) | Source-only CLI end-to-end guide and per-script reference; always excluded from target installations. |
 | `*-project.md` (target) | Project-owned additions to inherited docs (`.agents/specs-project.md`, `.agents/checkpoints-project.md`); created once, never overwritten. |
 | `templates/` | Project-owned files rendered into targets. |
 | `schema/` | JSON schemas for `feature_list.json` and `harness.config.json`. |
@@ -65,8 +67,8 @@ harness repo
                ▼                                       ▼
          link mode                               vendor mode
    .harness → harness repo              copies shared + runner assets
-   symlinks for shared files            .harness/bin/{harness,validate.py}
-   project files rendered               project files rendered
+   symlinks for shared files            .harness/bin/validate.py + schema/
+   project files rendered               project files rendered (no CLI copy)
    `-project.md` siblings               `.harness/VENDOR` hashes
 ```
 
@@ -116,6 +118,10 @@ specs/<NNN>_<name>/ ──approved──▶ generator RED + test-lock
 │   ├── harness_lib/            # install/sync/doctor, test-lock, git
 │   ├── selftest.py
 │   └── validate.py
+├── docs/                       # source-only CLI docs (excluded from targets)
+│   ├── README.md               # end-to-end CLI lifecycle and module map
+│   └── scripts/                # per-script docs for bin/ and bin/harness_lib/
+├── global-skills/              # user-global skills (e.g. harness-init; excluded from targets)
 ├── schema/
 ├── specs/
 │   └── _template/

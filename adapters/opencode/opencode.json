@@ -134,7 +134,7 @@
     },
     {
       "action": "shell",
-      "resource": ".harness/bin/harness test-lock *",
+      "resource": "harness test-lock *",
       "effect": "allow"
     },
     {
@@ -144,7 +144,7 @@
     },
     {
       "action": "shell",
-      "resource": ".harness/bin/harness git *",
+      "resource": "harness git *",
       "effect": "ask"
     },
     {

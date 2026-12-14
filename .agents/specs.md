@@ -29,7 +29,8 @@ The harness owns this file, `.agents/skills/**`, `init.sh`, `specs/_template/`
 and installed runner files. Targets never edit them (sync restores, the
 validator rejects). Project additions go in `.agents/specs-project.md` (process)
 and `.agents/checkpoints-project.md` (final-state review), created once and
-never overwritten; specs need no sibling.
+never overwritten; specs need no sibling. For vendor harness updates, work on
+a dedicated `chore/<name>` branch off the default branch and merge via PR.
 
 ## Feature states
 
@@ -67,6 +68,8 @@ Read-only exploration and multi-angle review may always run in parallel.
 Independent features (different or no `initiative`) may run in parallel only
 with `agents.max_features_in_progress > 1`, each in its own worktree and
 `progress/active/<name>.md`; same-epic work and one feature's specs/tasks never.
+All project worktrees live under `~/.agents/worktrees/<repo>/<name>` (never in
+sibling directories) and must be cleaned up immediately after each run finishes.
 
 ## The two human gates
 
@@ -120,9 +123,9 @@ feature `id`. Finish the predecessor's review/user gates, green checks and
 authorized commits before its successor; its PR may stay unmerged. A blocked
 predecessor blocks its successors; one epic never runs in parallel.
 
-All mutations go through
+All mutations go through the machine-installed
 `harness git <prepare|commit|push|pr|sync-stack> ... --approved`
-(`.harness/bin/harness` in targets, `bin/harness` here), each only with prior
+(`bin/harness` in the source repo), each only with prior
 explicit user permission. The CLI fails closed on dirty trees, divergence,
 force-pushes, stash, reset, merges and unexpected stack shapes, and prints `OK`
 or `KO: <reason>`. One PR per feature, never an aggregate epic PR. Follow

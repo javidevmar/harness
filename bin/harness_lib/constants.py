@@ -8,6 +8,15 @@ TEMPLATES = ROOT / "templates"
 
 VALID_RUNNERS = ("t3-code", "antigravity", "opencode", "generic")
 
+# Source-only paths that must never be copied or linked into target repositories.
+EXCLUDED_SOURCE_PATHS = (
+    "docs",
+    "global-skills",
+    "bin/harness",
+    "bin/harness_lib",
+    "bin/selftest.py",
+)
+
 PROJECT_TEMPLATES = [
     ("project-AGENTS.md", "AGENTS.md"),
     ("feature_list.json", "feature_list.json"),
@@ -48,6 +57,10 @@ SHARED_CORE = [
     (
         ".agents/skills/session-close/SKILL.md",
         ".agents/skills/session-close/SKILL.md",
+    ),
+    (
+        ".agents/skills/harness-sync/SKILL.md",
+        ".agents/skills/harness-sync/SKILL.md",
     ),
     (".agents/skills/gh-stack/SKILL.md", ".agents/skills/gh-stack/SKILL.md"),
     (".agents/skills/gh-stack/LICENSE", ".agents/skills/gh-stack/LICENSE"),
@@ -120,6 +133,18 @@ OPTIONAL = {
     "data-model": "data-model.md",
     "data-sources": "data-sources.md",
 }
+
+
+def is_excluded_source_path(relative: str) -> bool:
+    """Return True when a relative path falls under a source-only excluded prefix."""
+    parts = Path(relative).parts
+    if not parts:
+        return False
+    for excluded in EXCLUDED_SOURCE_PATHS:
+        prefix = Path(excluded).parts
+        if parts[: len(prefix)] == prefix:
+            return True
+    return False
 
 
 def shared_pairs_for_runners(runners: list[str]) -> list[tuple[str, str]]:

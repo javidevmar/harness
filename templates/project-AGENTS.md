@@ -27,7 +27,7 @@ records `"harness_version": 2`, the configured `runners` and the project checks.
 | `progress/history.md` | Append-only bitácora of closed sessions. |
 | `init.sh` | Executable gate for structure, locks, slices and project checks (`--strict` fails on warnings). |
 | `harness.config.json` | Adapter: runners, paths, setup, checks, protected paths, role tiers. |
-| `.agents/skills/` | `sdd-spec`, `tdd-handoff`, `epic-workflow`, `session-close`, `review-checklist`, `gh-stack`; `harness-orchestrator` with T3 Code/Antigravity. |
+| `.agents/skills/` | `sdd-spec`, `tdd-handoff`, `epic-workflow`, `session-close`, `review-checklist`, `harness-sync`, `gh-stack`; `harness-orchestrator` with T3 Code/Antigravity. |
 | `.agents/specs-project.md`, `.agents/checkpoints-project.md` | Project-owned additions to the SDD process and the final-state review; created once, never overwritten. |
 | `.opencode/`, `opencode.json` | Only with the `opencode` runner: five lean agents and two commands. |
 
@@ -53,8 +53,8 @@ records `"harness_version": 2`, the configured `runners` and the project checks.
   and tasks live in [sdd-spec](.agents/skills/sdd-spec/SKILL.md).
 - **Do not skip the human gates.** The leader stops at `spec_ready` and again
   before commits; `quick` keeps the pre-commit gate only.
-- **Git and GitHub mutations are deterministic.** Only
-  `.harness/bin/harness git <prepare|commit|push|pr|sync-stack> ... --approved`
+- **Git and GitHub mutations are deterministic.** Only the machine-installed
+  `harness git <prepare|commit|push|pr|sync-stack> ... --approved`
   mutates git/GitHub; there is no LLM git agent. Never run it without prior
   explicit user permission for that operation. It validates conventional
   messages/titles and fails closed on dirty trees, divergence, force-pushes,
@@ -62,7 +62,7 @@ records `"harness_version": 2`, the configured `runners` and the project checks.
   authorization. **No commit or push without explicit user approval.**
 - **Tests belong exclusively to `test-generator`.** Only it edits tests,
   fixtures, assets, assertions, expected outputs and the handoff, and only it
-  runs `.harness/bin/harness test-lock create <name> --files ...` to write
+  runs `harness test-lock create <name> --files ...` to write
   `progress/tests_<name>.lock.json`. The leader verifies the lock
   (`test-lock verify <name>`) and forwards
   `THIS IS THE TESTS -> progress/tests_<name>.md` by reference. The implementer
@@ -80,7 +80,8 @@ records `"harness_version": 2`, the configured `runners` and the project checks.
 - **Document while working** in `progress/current.md` or `active/<name>.md`; leave
   the repository clean when closing (§5).
 - **Do not edit `.harness/`.** It is shared; change the harness source and run
-  `harness sync`. Project facts belong in `.agents/` and `harness.config.json`.
+  `harness sync` on a dedicated `chore/<name>` branch off the default branch,
+  then merge via PR. Project facts belong in `.agents/` and `harness.config.json`.
 - **Inherited docs and adapter files are read-only.** `.agents/specs.md`,
   `.agents/skills/**`, `init.sh`, `specs/_template/` and installed runner files.
   Add project rules in `.agents/specs-project.md` and project review checkpoints
@@ -112,10 +113,10 @@ read-only exploration and multi-angle review. Effort lanes, both gates and the
    `progress/impl_<name>.md`, `progress/review_<name>.md`,
    `progress/tests_<name>.lock.json` and `progress/active/<name>.md`; reset
    `progress/current.md` to its template or next-step line.
-4. Commit atomically through `.harness/bin/harness git commit ... --approved` —
+4. Commit atomically through `harness git commit ... --approved` —
    **only with explicit user approval**. On `KO`, restore the previous state and
    do not close.
-5. No temporary files, debug prints or context-free TODOs.
+5. No temporary files, debug prints, orphaned worktrees or context-free TODOs.
 
 ## 6. If you are blocked
 
@@ -134,6 +135,7 @@ read-only exploration and multi-angle review. Effort lanes, both gates and the
 | Epics and PRs | `.agents/skills/epic-workflow/SKILL.md` | Before preparing branches or opening PRs |
 | Session close | `.agents/skills/session-close/SKILL.md` | Before closing a session or feature |
 | Final-state review | `.agents/skills/review-checklist/SKILL.md` | Before a verdict, closing or committing |
+| Guided harness sync | `.agents/skills/harness-sync/SKILL.md` | Before syncing or upgrading the harness in this repo |
 | Architecture, conventions, style, environment | `.agents/*.md` | Before code, naming, dependencies or setup |
 | Status and project additions | `.agents/status.md`, `.agents/specs-project.md`, `.agents/checkpoints-project.md` | At session start; when the base process or checklist lacks a project rule |
 | Data model / sources (optional) | `.agents/data-model.md`, `.agents/data-sources.md` | Before schema, migrations or external data |

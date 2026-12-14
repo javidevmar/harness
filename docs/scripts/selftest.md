@@ -1,0 +1,73 @@
+# `bin/selftest.py`
+
+Source file: [`bin/selftest.py`](../../bin/selftest.py)
+
+## Purpose
+
+Offline end-to-end behavioral test suite for the harness source repository. It
+exercises the CLI, installer, validator, test-lock lifecycle, and deterministic
+git operations inside isolated temporary directories with no network or GitHub
+API calls.
+
+## Where It Runs
+
+- **Source repository only** (configured as the required check in the source
+  repo's `harness.config.json` and executed by `./init.sh`).
+- **Never installed** into target repositories.
+
+## CLI / Entry Points & Flags
+
+```bash
+python3 bin/selftest.py
+```
+
+Takes no CLI flags. Runs all scenario functions sequentially inside a single
+`tempfile.TemporaryDirectory(prefix="harness-selftest-")`.
+
+### Test Scenarios Covered
+
+| Scenario Function | What It Verifies |
+| --- | --- |
+| `check_schema_and_helpers()` | `validate.referenced_requirements()` range expansion (`R1–R3`, `R4-R5`) and JSON syntax of every `schema/*.json` file. |
+| `check_runner_selection(base)` | `harness init` fails closed without `--runners` in non-interactive mode and rejects unknown runner names without writing any files. |
+| `check_t3_code_vendor(base)` | Full `t3-code` vendor install, `.harness/VENDOR` hashes, CLI exclusion (no `.harness/bin/harness` or `harness_lib`), stale CLI cleanup on `sync`, empty-checks gate failure, project-owned file preservation, local inherited-doc tamper detection, and restoration via `sync`. |
+| `check_antigravity_link(base)` | `antigravity` link install, `.harness` and shared file symlinks, strict gate, and recovery after losing `.harness` or carrying a broken shared symlink. |
+| `check_opencode(base)` | Both `vendor` and `link` installs for `opencode` (`opencode.json`, five agents, two commands, no `github-handler`, no `harness-orchestrator`), missing-file failure, and mode-preserving restoration via `sync`. |
+| `check_generic(base)` | `generic` link install installs core shared skills only (no OpenCode files, no orchestrator skill) and passes `init.sh --strict`. |
+| `check_combined(base)` | Multi-runner install (`t3-code,antigravity,opencode`) deduplicates `harness-orchestrator/SKILL.md` in `.harness/VENDOR["shared"]`. |
+| `check_docs_excluded(base)` | Verifies `EXCLUDED_SOURCE_PATHS` / `is_excluded_source_path()` and asserts `docs/` and `global-skills/` (`harness-init`) are never installed in `vendor` or `link` mode across both `init` and `sync`, while confirming project-level `harness-sync` is installed. |
+| `check_obsolete_cleanup(base)` | Verifies manifest-diff cleanup on `sync`: in vendor mode deletes unmodified obsolete inherited files and removed-runner files (pruning empty dirs), preserves locally edited obsolete files with `[warn]`, ignores path escapes, and never touches local project skills or `opencode.json`; in link mode unlinks stale runner symlinks pointing into `ROOT`. |
+| `check_vendor_sync_git_state(base)` | Verifies non-blocking vendor `sync` git-state warnings: clean `main` warns only about the protected branch, an untracked file adds the uncommitted-changes warning, and clean `chore/sync_harness` prints neither warning while `sync` still exits `0`. |
+| `check_test_lock(base)` | `test-lock create` and `verify`, auto-inclusion of `specs/<NNN>_<name>/tests.md` and `progress/tests_<name>.md`, single-byte tamper detection on tests and handoff, `--deleted` resurrection detection, path-escape rejection, and `done` leftover-artifact rejection. |
+| `check_sdd_invariants(base)` | Validator enforcement of spec folder presence, `## Slice` and its four labels, `tests.md` requirement coverage, and checked tasks at `done`. |
+| `check_efforts(base)` | `quick` effort lane (no spec required, rejects `sdd: true`, requires `acceptance`), invalid effort rejection, and `agents.roles.<role>.options` type validation. |
+| `check_parallel(base)` | `max_features_in_progress > 1`, `progress/active/<name>.md` non-empty validation, and concurrency cap enforcement. |
+| `check_protected_paths(base)` | `--check-protected-paths` fails on modified/untracked files matching `agents.protected_paths` and ignores unrelated paths. |
+| `check_git_cli(base)` | Offline bare remote + clone testing `harness git prepare` (including `--prefix chore` producing `chore/sync_harness` and rejecting an invalid `--prefix bad`), `commit` (conventional format, `--create-branch`, protected-branch and duplicate-branch refusals), and `push` (protected-branch refusal, merged-PR branch refusal via offline mock `gh`, open-PR allowance, and `--approved` gate). |
+
+## Inputs, Outputs & Exit Codes / Failure Modes
+
+- **Inputs**: Uses the current harness source tree (`bin/harness`,
+  `bin/validate.py`, `schema/`, `templates/`, `adapters/`, `.agents/`).
+- **Outputs**: Prints one `selftest: <scenario>` progress line per check and a
+  final `selftest: OK (...)` summary line.
+- **Exit codes**:
+  - `0` — all assertions passed.
+  - Non-zero (Python `AssertionError` traceback) — first failing assertion with
+    captured command stdout/stderr.
+- **Safety**: Mutates nothing outside its `TemporaryDirectory` and makes no
+  network calls.
+
+## Dependencies / Relationships
+
+- **Called by**: `./init.sh` (via `harness.config.json` checks) and developers
+  running `python3 bin/selftest.py`.
+- **Calls**: `bin/harness`, `bin/validate.py` (both subprocess and direct
+  import of `referenced_requirements`), target `init.sh`, and local `git`.
+
+## Related Docs
+
+- [CLI Overview & End-to-End Flow](../README.md)
+- [`bin/harness`](harness.md)
+- [`bin/validate.py`](validate.md)
+- [`bin/harness_lib/git_ops.py`](git_ops.md)

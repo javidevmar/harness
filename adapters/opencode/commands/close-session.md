@@ -12,5 +12,5 @@ Load `.agents/skills/session-close/SKILL.md` and follow it.
   `progress/tests_<name>.lock.json` and `progress/active/<name>.md`, then reset
   `progress/current.md`.
 - Commit atomically only with explicit commit approval:
-  `.harness/bin/harness git commit --message "<conventional>" --files <...>
-  --approved` and require `OK`. Never push without separate approval.
+  `harness git commit --message "<conventional>" --files <...> --approved`
+  and require `OK`. Never push without separate approval.

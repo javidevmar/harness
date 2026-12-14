@@ -114,6 +114,10 @@ facts.
 - Every change that alters behavior, the CLI, the data model, the harness layout,
   a skill or the verification commands updates the affected docs **in the same
   change**.
+- Whenever any script under `bin/` or `bin/harness_lib/` is added, modified or
+  removed, update `docs/README.md` and the matching per-script doc in
+  `docs/scripts/` **in the same change**. `docs/` is source-repository-only and
+  is always excluded from target installations.
 - Each procedure has one source of truth: the owning skill. Route to it; do not
   copy its steps into the constitution or another article.
 - Do not leave a rule only in a chat message. If it matters, it lives in the
@@ -141,6 +145,10 @@ facts.
   otherwise `main`/`master`, and fails closed on dirty/divergent/ambiguous
   state. Optional `initiative` epics use ascending feature ids and one linear
   `gh stack`; follow [epic-workflow](skills/epic-workflow/SKILL.md).
+- Isolated worktrees: all project worktrees live under
+  `~/.agents/worktrees/<repo>/<name>` (never in sibling folders next to the
+  project), and every worktree is removed and pruned immediately after its run
+  finishes (`git worktree list` must stay free of orphans).
 
 ## Runners and adapters
 
@@ -160,5 +168,7 @@ facts.
   `.harness/`.
 - When a shared rule changes, update both the live file (for this repo) and the
   matching `templates/` or `adapters/` file (for new targets).
+- Any change to `bin/` or `bin/harness_lib/` must update `docs/` and
+  `docs/scripts/` in the same change; `docs/` is never installed to targets.
 - Existing target installs must not break silently. Document migrations in
   `README.md` and in the feature's `design.md`.

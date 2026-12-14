@@ -23,12 +23,69 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from harness_lib.test_lock import lock_path, verify_lock
 
 DEFAULT_STATUSES = {"pending", "spec_ready", "in_progress", "done", "blocked"}
 FEATURE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+
+
+def sha256_file(path: Path) -> str:
+    """Return the hex SHA-256 digest of a file's bytes."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def lock_path(target: Path, feature_name: str, progress_dir: Path) -> Path:
+    """Return the test-lock manifest path for a feature."""
+    return progress_dir / f"tests_{feature_name}.lock.json"
+
+
+def verify_lock(target: Path, feature_name: str, progress_dir: Path) -> list[str]:
+    """Return human-readable test-lock discrepancies; empty list means valid."""
+    root = target.resolve()
+    path = lock_path(root, feature_name, progress_dir)
+    if not path.is_file():
+        return [f"lock file not found: {path.relative_to(root).as_posix()}"]
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        return [f"lock file is unreadable: {exc}"]
+    if not isinstance(data, dict):
+        return ["lock file is not a JSON object"]
+
+    problems: list[str] = []
+    handoff = data.get("handoff_path")
+    expected_handoff = data.get("handoff_sha256")
+    if isinstance(expected_handoff, str):
+        if not isinstance(handoff, str) or not handoff:
+            problems.append("INVALID: handoff_sha256 without handoff_path")
+        else:
+            handoff_path = root / handoff
+            if not handoff_path.is_file():
+                problems.append(f"MISSING: {handoff} (handoff)")
+            elif sha256_file(handoff_path) != expected_handoff:
+                problems.append(f"MODIFIED: {handoff} (handoff)")
+
+    files = data.get("files")
+    if isinstance(files, dict):
+        for relative, expected in sorted(files.items()):
+            if not isinstance(relative, str) or not isinstance(expected, str):
+                problems.append("INVALID: files entry must map path to sha256")
+                continue
+            file_path = root / relative
+            if not file_path.is_file():
+                problems.append(f"MISSING: {relative}")
+            elif sha256_file(file_path) != expected:
+                problems.append(f"MODIFIED: {relative}")
+
+    deleted = data.get("deleted")
+    if isinstance(deleted, list):
+        for relative in deleted:
+            if isinstance(relative, str) and (root / relative).exists():
+                problems.append(f"RESURRECTED: {relative}")
+    return problems
 SPEC_DIR_RE = re.compile(r"^\d{3}_[a-z0-9][a-z0-9_-]*$")
 SPEC_FILES = {"requirements", "design", "tasks", "tests"}
 PROJECT_SIBLINGS = {
@@ -209,6 +266,7 @@ def check_required_files(root: Path, config: dict[str, Any], report: Report) -> 
         ".agents/skills/tdd-handoff/SKILL.md",
         ".agents/skills/epic-workflow/SKILL.md",
         ".agents/skills/session-close/SKILL.md",
+        ".agents/skills/harness-sync/SKILL.md",
         ".agents/skills/gh-stack/SKILL.md",
         ".agents/skills/gh-stack/LICENSE",
         ".agents/skills/gh-stack/references/commands.md",
@@ -637,7 +695,7 @@ def validate_feature_list(
         if status == "in_progress" and name_ok:
             lock = lock_path(root, name, progress_dir)
             if lock.is_file():
-                for problem in verify_lock(root, name):
+                for problem in verify_lock(root, name, progress_dir):
                     report.fail(f"{label}: test lock: {problem}")
 
         if status == "done" and name_ok:
