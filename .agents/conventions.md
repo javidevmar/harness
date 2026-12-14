@@ -18,16 +18,23 @@ facts.
 ## Naming
 
 - Feature `name`: `snake_case`, unique, stable. It is part of the spec folder
-  name (`<NNN>_<name>`).
+  name (`<NNN>_<name>`), the branch (`feature/<name>`) and every per-feature
+  artifact.
 - Spec folder: three-digit zero-padded id + underscore + feature name
   (`006_polls_fetch`).
 - Inherited harness docs are read-only in targets; project additions use the
   sibling `<doc>-project.md` in the same directory (`.agents/specs-project.md`,
-  `CHECKPOINTS-project.md`).
+  `.agents/checkpoints-project.md`).
 - Target progress artifacts: `progress/impl_<name>.md`,
   `progress/review_<name>.md`, `progress/spec_<name>.md`,
-  `progress/tests_<name>.md`. The leader deletes all four when the feature
-  reaches `done`; `specs/<NNN>_<name>/` and `progress/history.md` remain.
+  `progress/tests_<name>.md`, `progress/tests_<name>.lock.json` and
+  `progress/active/<name>.md` for parallel work. The leader deletes the whole
+  transient set when the feature reaches `done`; `specs/<NNN>_<name>/` and
+  `progress/history.md` remain.
+- Skills: directory `<skill-name>/SKILL.md`, frontmatter `name` matching the
+  directory and a one-line `description` that says when to load it.
+- Runner adapters: `adapters/<runner>/` in the harness source; installed files
+  keep their runtime-native paths (`.opencode/agents/`, `opencode.json`).
 - Python: modules and functions `snake_case`, classes `PascalCase`, constants
   `UPPER_SNAKE_CASE`.
 - Shell: functions `snake_case`; environment variables `UPPER_SNAKE_CASE`.
@@ -47,8 +54,10 @@ facts.
 
 ## Errors and logging
 
-- The harness fails closed: an invalid state or a red required check exits
-  non-zero.
+- The harness fails closed: an invalid state, an unapproved mutation or a red
+  required check exits non-zero.
+- `harness git` prints exactly `OK` or `KO: <reason>`; callers stop on `KO` and
+  never route around it.
 - Validation messages use `[OK]`, `[WARN]` and `[FAIL]` prefixes and name the
   exact file or command.
 - Do not swallow exceptions. If a command cannot run, report why and exit
@@ -64,21 +73,29 @@ facts.
 - Do not print environment variable values or `.env` contents.
 - Do not commit secrets, local databases, build outputs or agent caches.
 - The validator must not write outside the target repository.
+- `agents.protected_paths` are read-only; `validate.py
+  --check-protected-paths` is the mechanical guard.
 
 ## Testing
 
 - Only `test-generator` creates, edits or deletes tests, fixtures, snapshots,
-  test assets, assertions, expected outputs and `progress/tests_<name>.md`.
-  Implementer reads/runs them only, reproduces contract RED, makes minimum
-  production GREEN and verifies tests unchanged from generator SHA baselines.
-  Test corrections/new coverage return through leader to generator before resume;
-  see [test handoff](specs.md#test-generation-and-handoff). The leader's closing
-  cleanup deletes the feature's whole progress artifacts at `done`.
+  test assets, assertions, expected outputs, `specs/<NNN>_<name>/tests.md`,
+  `progress/tests_<name>.md` and `progress/tests_<name>.lock.json`. Implementer
+  reads and runs them only. Corrections and new coverage return through the
+  leader to the generator before resume; see
+  [tdd-handoff](skills/tdd-handoff/SKILL.md). The leader's closing cleanup
+  deletes the transient set at `done`.
+- The generator locks the handoff with
+  `harness test-lock create <name> --files <paths...> [--deleted <paths...>]`;
+  `./init.sh` recomputes the SHA-256 baselines for every `in_progress` feature
+  and fails on any drift. Never regenerate a lock to hide a test edit.
 - Tailor generator allow/implementer deny frontmatter for custom test paths.
   Conventional paths are not complete protection; shell is NOT sandboxed.
 - The harness has one runnable self-check: `python3 bin/selftest.py`. It runs
-  offline and covers link mode, vendor mode and the SDD spec gate.
-- Non-trivial validator or installer logic gets an assertion in the self-test.
+  offline and asserts behavior: install, sync, test-lock, git CLI, invariants,
+  runners and effort lanes. It never asserts prose substrings.
+- Non-trivial validator, installer, test-lock or git logic gets an assertion in
+  the self-test.
 - Target projects define their own test strategy in `.agents/conventions.md`
   and expose the command in `harness.config.json` `checks`.
 - No unexplained skipped tests. If a test cannot run in an environment, make the
@@ -94,38 +111,54 @@ facts.
 
 ## Documentation
 
-- Every change that alters behavior, the CLI, the data model, the harness layout
-  or the verification commands updates the affected docs **in the same change**.
+- Every change that alters behavior, the CLI, the data model, the harness layout,
+  a skill or the verification commands updates the affected docs **in the same
+  change**.
+- Each procedure has one source of truth: the owning skill. Route to it; do not
+  copy its steps into the constitution or another article.
 - Do not leave a rule only in a chat message. If it matters, it lives in the
-  constitution, the topic docs or a spec.
-- In target projects, `progress/current.md` is written while working, not
-  reconstructed at the end.
+  constitution, a skill or a spec.
+- In target projects, `progress/current.md` and `progress/active/<name>.md` are
+  written while working, not reconstructed at the end.
 
 ## Git
 
-- Only `github-handler` executes state-changing git/gh commands. Other agents
-  inspect read-only; the leader supplies the approved context and accepts only
-  `OK` or `KO: <reason>` from it. Never launch it without prior explicit user
-  permission, including branch preparation.
-- Conventional commits, imperative mood, English:
-  `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`.
-- PR titles follow the same conventional format as commit messages;
-  `github-handler` rejects any other title with `KO`.
-- Atomic commits: one purpose each.
+- Only `harness git <prepare|commit|push|pr|sync-stack> ... --approved` executes
+  state-changing git/gh work. Everyone else inspects read-only; the leader runs
+  the CLI only with prior explicit user permission for that exact operation.
+- `prepare`/`commit`/`push`/`pr`/`sync-stack` are separate approvals. A commit
+  approval never authorizes a push, and no approval implies a merge.
+- Commit messages and PR titles are conventional, imperative, English:
+  `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `perf:`, `ci:`,
+  `build:`, `style:`. The CLI validates them mechanically and rejects anything
+  else.
+- Atomic commits: one purpose each; `commit --files` stages only the listed
+  paths.
 - Commit only with explicit user approval. The working tree is the review
   artifact; the commit is the final step.
 - Never push without explicit user approval.
-- Branch per feature: `feature/<name>`. Prefer updated `development`, otherwise
-  `main`/`master`; optional `initiative` epics use ascending feature ids and one
-  linear `gh stack`. Follow
-  [branch preparation and PR policy](../.agents/specs.md#epics-and-stacked-prs)
-  before edits; stop on dirty/divergent/ambiguous state, never discard work.
+- Branch per feature: `feature/<name>`. `prepare` prefers updated `development`,
+  otherwise `main`/`master`, and fails closed on dirty/divergent/ambiguous
+  state. Optional `initiative` epics use ascending feature ids and one linear
+  `gh stack`; follow [epic-workflow](skills/epic-workflow/SKILL.md).
+
+## Runners and adapters
+
+- The core harness stays runner-neutral. Runtime-specific files live under
+  `adapters/<runner>/` and are installed only when selected in `runners`.
+- Never edit a target's installed adapter files; change the adapter in the
+  harness source and sync.
+- Five roles only: `leader`, `spec-author`, `test-generator`, `implementer`,
+  `reviewer`. There is no git-handler agent.
+- Native runners use the orchestrator skill and `agents.roles.<role>.tier`
+  (`reasoning`, `coding`, `fast`); project-specific skills do not fork inherited
+  procedures.
 
 ## Harness maintenance
 
 - Shared assets are changed in this repository, never in a linked target's
   `.harness/`.
 - When a shared rule changes, update both the live file (for this repo) and the
-  matching `templates/` file (for new targets).
+  matching `templates/` or `adapters/` file (for new targets).
 - Existing target installs must not break silently. Document migrations in
   `README.md` and in the feature's `design.md`.

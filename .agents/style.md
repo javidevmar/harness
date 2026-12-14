@@ -40,6 +40,8 @@ conventions are in [`conventions.md`](conventions.md).
 - Code fences with a language tag.
 - Links are relative inside the repo.
 - Use the term **bitácora** for `progress/current.md` + `progress/history.md`.
+- Each procedure lives in one skill; link to it instead of repeating its steps
+  in another doc.
 
 ## JSON
 
@@ -47,31 +49,38 @@ conventions are in [`conventions.md`](conventions.md).
 - No comments (JSON does not allow them).
 - Stable key order: identity (`project`, `description`), rules, then data.
 - Backticks are not valid JSON; use plain strings.
+- `harness_version` stays an integer; `runners` and `agents.roles` are explicit.
 
-## YAML (OpenCode frontmatter)
+## YAML frontmatter
 
-- `---` delimiters at the top of the file.
-- `description`, `mode` and optional `permissions` first.
-- Keep descriptions one line and specific: what the agent does and what it does
+- `---` delimiters at the top of the file, for adapter agents and skills.
+- `name` matches the skill directory; `description` is one line and says when to
+  load it, not what the skill contains.
+- Adapter agent frontmatter keeps `description`, `mode` and optional
+  permissions first. Keep descriptions specific: what the role does and does
   not do.
 
 ## Commits
 
-- Git/GitHub mutations are executed only by `github-handler`, from leader
-  context after explicit approval.
-- Conventional commits, English, imperative mood.
-- One purpose per commit.
+- Git/GitHub mutations run only through `harness git ... --approved`, from
+  leader context after explicit approval.
+- Conventional commits, English, imperative mood; the CLI validates the subject
+  mechanically.
+- One purpose per commit; `commit --files` lists the exact paths.
 - Body explains *why* when the subject is not enough.
 - No commit without explicit user approval.
 - No push without explicit user approval.
 
 ## Branches and PRs
 
-- `feature/<name>` from the safely updated selected base; see
-  [epics and stacked PRs](../.agents/specs.md#epics-and-stacked-prs).
+- `feature/<name>` from the safely updated selected base via
+  `harness git prepare <name> ... --approved`; see
+  [epic-workflow](skills/epic-workflow/SKILL.md).
 - One feature per branch.
 - Stacked features: one linear `gh stack`, one layer per feature; branch from
   and target the previous unmerged feature branch, and after merge use the
   updated base. One PR per feature, no aggregate epic PR.
+- PR titles use the same conventional format as commits and are validated by
+  `harness git pr`.
 - PR description: epic (`initiative`), ordered chain/PR links, feature id/name,
   spec path when applicable, verification evidence and known limitations.

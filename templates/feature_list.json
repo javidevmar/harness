@@ -7,7 +7,7 @@
     "require_tests_to_close": true,
     "require_approved_spec_to_implement": true,
     "valid_status": ["pending", "spec_ready", "in_progress", "done", "blocked"],
-    "sdd_required_when": "feature has \"sdd\": true (or omits it and harness.config.json sdd.default is true)"
+    "sdd_required_when": "feature has \"sdd\": true (or omits it and harness.config.json sdd.default is true) and effort is not \"quick\"; effort \"quick\" uses the approved acceptance criteria directly"
   },
   "features": []
 }

@@ -1,0 +1,71 @@
+---
+name: epic-workflow
+description: "Sequential initiative epic ordering, safe branch preparation, stacked PR creation, and stack synchronization via the deterministic harness git CLI. Use whenever a feature has an initiative epic, before creating or refreshing a feature branch, when opening one PR per feature or syncing a gh stack, or when reconciling successor branches after a parent PR merges—even if the user only says 'prepare the branch', 'open the PR', 'push this feature', or 'work on the next epic item'."
+---
+
+# Epic workflow and deterministic git
+
+Run CLI commands from the repository root using `.harness/bin/harness` in target
+repos or `bin/harness` in the harness source repo.
+
+## Why git mutations are deterministic
+
+There is no LLM `github-handler` agent. Routing branch creation, commits, pushes,
+PRs and stack syncs through `harness git` eliminates flag hallucinations and
+makes safety invariants (clean working tree, conventional format, protected
+branches, fast-forward only, explicit approval) mechanically enforceable.
+
+## Approval invariant
+
+Never invoke any `harness git` command without prior explicit user permission
+for that exact operation in this session. Pass `--approved` only after receiving
+that permission; without it, the CLI fails closed with `KO`. Branch prep,
+commit, push, PR creation, stack sync and merge are separate approvals—one never
+authorizes the next.
+
+## Epic sequencing
+
+Features sharing an `initiative` value in `feature_list.json` form one linear
+epic ordered by ascending feature `id`. Complete the predecessor's review and
+user gates, green `./init.sh` and authorized commit before starting its
+successor (PR merge is not required—an unmerged parent is the point of a stack).
+A blocked predecessor blocks all successors; never run features of one epic in
+parallel. Standalone features (no `initiative`) use an ordinary branch.
+
+## Commands
+
+```bash
+harness git prepare --feature <name> [--initiative <epic>] [--remote <r>] --approved
+harness git push --remote <r> [--stack] --approved
+harness git pr --title "<conventional>" --body-file <path> [--base <b>] [--remote <r>] [--stack] --approved
+harness git sync-stack --remote <r> --approved
+```
+
+- **`prepare`**: verifies a clean tree, fetches `<remote>`, resolves the base
+  (`development` preferred over `main`/`master`, disambiguated via
+  `git ls-remote --symref`), checks **actual PR state** rather than git ancestry
+  (catching squash/rebase merges), fast-forwards base or unmerged predecessor,
+  and creates `feature/<name>` or the linear `gh stack` layer (`init`/`add`).
+- **`push`**: pushes the current feature branch (`--stack` pushes the stack) and
+  refuses protected branches (`main`, `master`, `development` and
+  `git.protected_branches`).
+- **`pr`**: validates the conventional title, opens one PR per feature (never an
+  aggregate epic PR) and verifies remote `state`, `baseRefName`, `headRefName`
+  and `url`. Include in the body file: epic identifier, ordered feature chain and
+  PR links (unpublished marked pending), spec path, verification output and
+  limitations.
+- **`sync-stack`**: rewrites published stack branches, so run only with explicit
+  user authorization for that exact action. It aborts with `KO` on conflicts or
+  divergence; never auto-resolve or force-push.
+
+Always read the CLI's `OK` / `KO: <reason>` output, verify repository state
+read-only (`git status`, `gh pr view`) and record branch/SHA/PR evidence in the
+bitácora.
+
+## Stack details and native host tools
+
+- Read `.agents/skills/gh-stack/SKILL.md` for non-interactive `gh stack` flags
+  and exit codes (always pass `--remote`; stacks stay strictly linear).
+- In T3 Code, if host native PR tools are preferred for reading or linking PRs,
+  keep the exact same safety rules: never merge, force-push or rewrite history
+  without explicit authorization for that exact action.

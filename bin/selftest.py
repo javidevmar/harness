@@ -1,692 +1,1099 @@
 #!/usr/bin/env python3
-"""Offline self-test for the portable SDD harness.
+"""Offline behavioral self-test for the portable SDD harness (v2.0).
 
-Covers:
-- vendor install: all project/shared files, validator green, generated init.sh;
-- link install: .harness symlink, shared symlinks, init.sh, sync, doctor;
-- SDD gate: an sdd feature without a spec is rejected and accepted with one;
-- strict mode: a project with no checks cannot pass --strict.
-- epic workflow: installed policy, role/template parity and optional initiative.
-- test-generator: fifth-agent install, missing-file validation, sync and ownership.
-- github-handler: sixth-agent install, low-reasoning model, OK/KO contract and
-  the global git/gh mutation guard.
-- gh-stack: shared skill install/restore and initiative-stack instructions.
+Every scenario runs inside a TemporaryDirectory. The test makes no network or
+GitHub API calls and mutates no repository outside its scratch directories.
+
+Coverage is behavioral only: schema parsing, mandatory runner selection, every
+runner adapter in vendor/link modes, sync ownership and recovery, the strict
+gate, the test-lock lifecycle, validator invariants, effort lanes, parallel
+progress, protected paths and the approval-gated deterministic git CLI.
+Documentation, layout and file names are verified by review, not by this test.
+
+Usage:
+    python3 bin/selftest.py
 """
 
 from __future__ import annotations
 
-import fnmatch
 import json
-import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any, Callable
 
 sys.dont_write_bytecode = True
 
 ROOT = Path(__file__).resolve().parent.parent
 HARNESS = ROOT / "bin" / "harness"
 VALIDATE = ROOT / "bin" / "validate.py"
+PYTHON = sys.executable
+
+sys.path.insert(0, str(ROOT / "bin"))
+from validate import referenced_requirements  # noqa: E402
+
+AGENTS = {
+    "leader",
+    "spec-author",
+    "test-generator",
+    "implementer",
+    "reviewer",
+}
+COMMANDS = {"next-feature", "close-session"}
+SMOKE_CHECK = [
+    {
+        "name": "smoke",
+        "command": "python3 -c \"print('ok')\"",
+        "required": True,
+    }
+]
+SLICE = (
+    "# Design\n\n"
+    "## Slice\n\n"
+    "- **Entry point:** CLI `demo`.\n"
+    "- **Layers:** CLI, service, filesystem.\n"
+    "- **Demo:** `python3 demo.py`.\n"
+    "- **Enabler:** no.\n"
+)
 
 
-def run(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(args, cwd=cwd, text=True, capture_output=True)
+# --------------------------------------------------------------------------
+# Process and filesystem helpers
+# --------------------------------------------------------------------------
 
 
-def must_run(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    result = run(args, cwd=cwd)
-    if result.returncode != 0:
-        print(result.stdout)
-        print(result.stderr, file=sys.stderr)
-        raise AssertionError(
-            f"command failed ({result.returncode}): {' '.join(map(str, args))}"
-        )
+def run(args: list[Any], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(item) for item in args],
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        capture_output=True,
+    )
+
+
+def output(result: subprocess.CompletedProcess[str]) -> str:
+    return result.stdout + result.stderr
+
+
+def expect(result: subprocess.CompletedProcess[str], needle: str) -> None:
+    haystack = output(result)
+    assert needle in haystack, f"expected {needle!r}; output was:\n{haystack}"
+
+
+def must_run(
+    args: list[Any], cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    result = run(args, cwd)
+    assert result.returncode == 0, (
+        f"command failed ({result.returncode}): {' '.join(map(str, args))}\n"
+        f"{output(result)}"
+    )
     return result
 
 
-def must_fail(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    result = run(args, cwd=cwd)
-    if result.returncode == 0:
-        print(result.stdout)
-        raise AssertionError(f"command should have failed: {' '.join(map(str, args))}")
+def must_fail(
+    args: list[Any], cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    result = run(args, cwd)
+    assert result.returncode != 0, (
+        f"command should have failed: {' '.join(map(str, args))}\n"
+        f"{output(result)}"
+    )
     return result
+
+
+def present(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
 
 
 def assert_file(target: Path, relative: str) -> None:
-    path = target / relative
-    assert path.is_file(), f"missing file: {relative}"
+    assert (target / relative).is_file(), f"missing file: {relative}"
 
 
-def add_feature(target: Path, feature: dict) -> None:
-    path = target / "feature_list.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    data["features"].append(feature)
+def assert_absent(target: Path, relative: str) -> None:
+    assert not present(target / relative), f"must not be installed: {relative}"
+
+
+def assert_not_opencode(target: Path) -> None:
+    assert_absent(target, ".opencode")
+    assert_absent(target, "opencode.json")
+
+
+def assert_not_orchestrator(target: Path) -> None:
+    assert_absent(target, ".agents/skills/harness-orchestrator")
+
+
+def assert_shared(path: Path, source: Path, mode: str) -> None:
+    assert path.read_bytes() == source.read_bytes(), f"shared asset changed: {path}"
+    assert path.is_symlink() == (mode == "link"), f"wrong install mode: {path}"
+
+
+def read_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def write_spec(target: Path, feature_id: int, name: str) -> None:
+def edit_json(path: Path, change: Callable[[dict[str, Any]], None]) -> None:
+    data = read_json(path)
+    change(data)
+    write_json(path, data)
+
+
+def feature(**values: Any) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "id": 1,
+        "name": "demo_feature",
+        "title": "Demo feature",
+        "acceptance": ["it works"],
+        "status": "pending",
+    }
+    data.update(values)
+    return data
+
+
+def set_features(target: Path, features: list[dict[str, Any]]) -> None:
+    edit_json(
+        target / "feature_list.json",
+        lambda data: data.__setitem__("features", features),
+    )
+
+
+def set_checks(target: Path, checks: list[dict[str, Any]] | None = None) -> None:
+    edit_json(
+        target / "harness.config.json",
+        lambda data: data.__setitem__(
+            "checks", SMOKE_CHECK if checks is None else checks
+        ),
+    )
+
+
+def set_max_in_progress(target: Path, limit: int) -> None:
+    def change(data: dict[str, Any]) -> None:
+        data.setdefault("agents", {})["max_features_in_progress"] = limit
+
+    edit_json(target / "harness.config.json", change)
+
+
+def set_protected_paths(target: Path, patterns: list[str]) -> None:
+    def change(data: dict[str, Any]) -> None:
+        data.setdefault("agents", {})["protected_paths"] = patterns
+
+    edit_json(target / "harness.config.json", change)
+
+
+def install_target(
+    base: Path, folder: str, runners: str = "t3-code", mode: str = "vendor"
+) -> Path:
+    target = base / folder
+    target.mkdir()
+    must_run(
+        [
+            PYTHON,
+            HARNESS,
+            "init",
+            target,
+            "--name",
+            folder,
+            "--description",
+            "Demo project",
+            "--mode",
+            mode,
+            "--runners",
+            runners,
+        ]
+    )
+    set_checks(target)
+    set_features(target, [feature()])
+    return target
+
+
+def sync(target: Path) -> None:
+    must_run([PYTHON, HARNESS, "sync", target])
+
+
+def validate(target: Path, *flags: str) -> list[Any]:
+    return [PYTHON, VALIDATE, target, *flags]
+
+
+def installed_validate(target: Path, *flags: str) -> list[Any]:
+    return [PYTHON, target / ".harness/bin/validate.py", target, *flags]
+
+
+def init_sh(target: Path, *flags: str) -> list[Any]:
+    return ["bash", target / "init.sh", *flags]
+
+
+def git(target: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return must_run(["git", *args], cwd=target)
+
+
+def write_spec(
+    target: Path,
+    feature_id: int,
+    name: str,
+    requirements: tuple[str, ...] = ("R1",),
+    with_tests: bool = True,
+) -> Path:
     spec = target / "specs" / f"{feature_id:03d}_{name}"
     spec.mkdir(parents=True)
-    (spec / "requirements.md").write_text(
-        "# Requirements\n\n## R1\n\nThe system MUST work.\n",
-        encoding="utf-8",
+    body = "# Requirements\n\n" + "".join(
+        f"## {item}\n\nThe system MUST work ({item}).\n\n"
+        for item in requirements
     )
-    (spec / "design.md").write_text(
-        "# Design\n\nOne file, one change.\n",
+    (spec / "requirements.md").write_text(body, encoding="utf-8")
+    (spec / "design.md").write_text(SLICE, encoding="utf-8")
+    refs = ", ".join(requirements)
+    (spec / "tasks.md").write_text(
+        f"# Tasks\n\n- [x] T1 — Do it. Covers: {refs}.\n", encoding="utf-8"
+    )
+    if with_tests:
+        (spec / "tests.md").write_text(
+            f"# Tests\n\n- `test_demo` covers {refs}.\n", encoding="utf-8"
+        )
+    return spec
+
+
+# --------------------------------------------------------------------------
+# 1. Schema and helper sanity
+# --------------------------------------------------------------------------
+
+
+def check_schema_and_helpers() -> None:
+    assert referenced_requirements("Covers: R1–R3") == {1, 2, 3}
+    assert referenced_requirements("R1, R4-R5") == {1, 4, 5}
+    schemas = sorted((ROOT / "schema").glob("*.json"))
+    assert schemas, "no schema files found"
+    for schema in schemas:
+        json.loads(schema.read_text(encoding="utf-8"))
+
+
+# --------------------------------------------------------------------------
+# 2. Mandatory non-interactive runner selection
+# --------------------------------------------------------------------------
+
+
+def check_runner_selection(base: Path) -> None:
+    target = base / "runner-gate"
+    target.mkdir()
+    missing = must_fail([PYTHON, HARNESS, "init", target])
+    expect(missing, "--runners")
+    assert not present(target / "AGENTS.md"), "init ran without --runners"
+    assert not present(target / ".harness"), "init ran without --runners"
+
+    invalid = must_fail(
+        [PYTHON, HARNESS, "init", target, "--runners", "invalid"]
+    )
+    expect(invalid, "unknown runner")
+    assert not present(target / "AGENTS.md"), "invalid runner installed files"
+    assert not present(target / ".harness"), "invalid runner installed files"
+
+
+# --------------------------------------------------------------------------
+# 3. Runner adapters and installation modes
+# --------------------------------------------------------------------------
+
+
+def check_t3_code_vendor(base: Path) -> None:
+    target = install_target(base, "t3-vendor")
+    core = [
+        "AGENTS.md",
+        "harness.config.json",
+        "feature_list.json",
+        "init.sh",
+        "progress/current.md",
+        "progress/history.md",
+        ".agents/specs.md",
+        ".agents/specs-project.md",
+        ".agents/checkpoints-project.md",
+        ".agents/architecture.md",
+        ".agents/conventions.md",
+        ".agents/style.md",
+        ".agents/environment.md",
+        ".agents/status.md",
+        ".agents/skills/README.md",
+        ".agents/skills/review-checklist/SKILL.md",
+        ".agents/skills/sdd-spec/SKILL.md",
+        ".agents/skills/tdd-handoff/SKILL.md",
+        ".agents/skills/epic-workflow/SKILL.md",
+        ".agents/skills/session-close/SKILL.md",
+        ".agents/skills/gh-stack/SKILL.md",
+        ".agents/skills/gh-stack/LICENSE",
+        ".agents/skills/gh-stack/references/commands.md",
+        ".agents/skills/gh-stack/references/stack-design.md",
+        ".agents/skills/gh-stack/references/troubleshooting.md",
+        "specs/_template/requirements.md",
+        "specs/_template/design.md",
+        "specs/_template/tasks.md",
+    ]
+    for relative in core:
+        assert_file(target, relative)
+    assert_absent(target, "CHECKPOINTS.md")
+    assert_absent(target, "CHECKPOINTS-project.md")
+    assert_shared(
+        target / ".agents/skills/review-checklist/SKILL.md",
+        ROOT / ".agents/skills/review-checklist/SKILL.md",
+        "vendor",
+    )
+    assert_shared(target / ".agents/specs.md", ROOT / ".agents/specs.md", "vendor")
+    assert_shared(
+        target / ".agents/skills/harness-orchestrator/SKILL.md",
+        ROOT / ".agents/skills/harness-orchestrator/SKILL.md",
+        "vendor",
+    )
+    assert_not_opencode(target)
+
+    for relative in ("bin/harness", "bin/validate.py", "VENDOR"):
+        assert_file(target, f".harness/{relative}")
+    for source in sorted((ROOT / "bin/harness_lib").glob("*.py")):
+        installed = target / ".harness/bin/harness_lib" / source.name
+        assert installed.is_file(), f"missing vendored module: {source.name}"
+        assert installed.read_bytes() == source.read_bytes()
+    for source in sorted((ROOT / "schema").glob("*.json")):
+        installed = target / ".harness/schema" / source.name
+        assert installed.is_file(), f"missing vendored schema: {source.name}"
+        assert installed.read_bytes() == source.read_bytes()
+    marker = read_json(target / ".harness/VENDOR")
+    assert marker["mode"] == "vendor"
+    assert marker["runners"] == ["t3-code"]
+    assert ".harness/bin/validate.py" in marker["shared"]
+
+    must_run(installed_validate(target))
+    must_run(init_sh(target, "--strict"))
+
+    # A vendored CLI clearly reports that sync must run from the harness source.
+    vendored_sync = must_fail(
+        [PYTHON, target / ".harness/bin/harness", "sync", target]
+    )
+    expect(vendored_sync, "harness source repository")
+
+    # No configured checks fails the gate with and without --strict.
+    set_checks(target, [])
+    for flags in ((), ("--strict",)):
+        failed = must_fail(["bash", target / "init.sh", *flags], cwd=target)
+        expect(failed, "no checks configured")
+    set_checks(target)
+    must_run(init_sh(target, "--strict"))
+
+    # Sync protects project-owned files and restores inherited docs.
+    owned = [
+        "AGENTS.md",
+        ".agents/conventions.md",
+        ".agents/checkpoints-project.md",
+        ".agents/specs-project.md",
+    ]
+    for relative in owned:
+        with (target / relative).open("a", encoding="utf-8") as handle:
+            handle.write("\nProject-owned marker.\n")
+    sync(target)
+    for relative in owned:
+        text = (target / relative).read_text(encoding="utf-8")
+        assert "Project-owned marker." in text, f"sync overwrote {relative}"
+
+    checklist = target / ".agents/skills/review-checklist/SKILL.md"
+    with checklist.open("a", encoding="utf-8") as handle:
+        handle.write("\nLocal edit.\n")
+    modified = must_fail(validate(target))
+    expect(
+        modified,
+        "inherited harness file was modified: "
+        ".agents/skills/review-checklist/SKILL.md",
+    )
+    expect(modified, "move project content to .agents/checkpoints-project.md")
+    sync(target)
+    assert checklist.read_bytes() == (
+        ROOT / ".agents/skills/review-checklist/SKILL.md"
+    ).read_bytes(), "sync did not restore the inherited doc"
+    assert read_json(target / ".harness/VENDOR")["mode"] == "vendor"
+    must_run(validate(target))
+
+
+def check_antigravity_link(base: Path) -> None:
+    target = install_target(base, "antigravity-link", "antigravity", "link")
+    assert (target / ".harness").is_symlink(), ".harness must be a link"
+    assert (target / ".harness").resolve() == ROOT.resolve()
+    for relative in (
+        "AGENTS.md",
+        ".agents/skills/review-checklist/SKILL.md",
+        "init.sh",
+        ".agents/specs.md",
+        ".agents/skills/sdd-spec/SKILL.md",
+        ".agents/skills/harness-orchestrator/SKILL.md",
+    ):
+        assert_file(target, relative)
+    assert_absent(target, "CHECKPOINTS.md")
+    assert_absent(target, "CHECKPOINTS-project.md")
+    for relative in (
+        ".agents/skills/review-checklist/SKILL.md",
+        "init.sh",
+        ".agents/specs.md",
+        ".agents/skills/sdd-spec/SKILL.md",
+        ".agents/skills/harness-orchestrator/SKILL.md",
+    ):
+        assert (target / relative).is_symlink(), f"not symlinked: {relative}"
+    assert_shared(
+        target / ".agents/skills/harness-orchestrator/SKILL.md",
+        ROOT / ".agents/skills/harness-orchestrator/SKILL.md",
+        "link",
+    )
+    assert_not_opencode(target)
+    must_run(validate(target))
+    must_run(init_sh(target, "--strict"))
+
+    # A cloned target can lose .harness and carry a stale shared symlink.
+    specs = target / ".agents/specs.md"
+    specs.unlink()
+    specs.symlink_to("wrong.md")
+    (target / ".harness").unlink()
+    must_run([PYTHON, HARNESS, "init", target, "--runners", "antigravity"])
+    assert (target / ".harness").is_symlink(), "init must restore .harness"
+    assert (target / ".harness").resolve() == ROOT.resolve()
+    assert specs.is_symlink(), "init must restore the shared symlink"
+    assert specs.resolve() == (ROOT / ".agents/specs.md").resolve()
+    assert (
+        target / ".agents/skills/harness-orchestrator/SKILL.md"
+    ).is_symlink()
+    must_run(validate(target))
+    must_run(init_sh(target, "--strict"))
+
+
+def check_opencode(base: Path) -> None:
+    for mode in ("vendor", "link"):
+        target = install_target(base, f"opencode-{mode}", "opencode", mode)
+        config = read_json(target / "opencode.json")
+        assert config.get("default_agent") == "leader"
+        agents = target / ".opencode/agents"
+        assert {path.stem for path in agents.glob("*.md")} == AGENTS
+        assert_absent(target, ".opencode/agents/github-handler.md")
+        assert {
+            path.stem for path in (target / ".opencode/commands").glob("*.md")
+        } == COMMANDS
+        assert_not_orchestrator(target)
+
+        relatives = [f".opencode/agents/{name}.md" for name in sorted(AGENTS)]
+        relatives += [f".opencode/commands/{name}.md" for name in sorted(COMMANDS)]
+        for relative in relatives:
+            source = ROOT / "adapters/opencode" / relative.removeprefix(
+                ".opencode/"
+            )
+            assert_shared(target / relative, source, mode)
+
+        must_run(validate(target))
+        must_run(init_sh(target, "--strict"))
+
+        leader = agents / "leader.md"
+        source_leader = ROOT / "adapters/opencode/agents/leader.md"
+        leader.unlink()
+        missing = must_fail(installed_validate(target))
+        expect(missing, "missing required file: .opencode/agents/leader.md")
+        assert source_leader.is_file(), "the shared adapter was deleted"
+        sync(target)
+        assert leader.read_bytes() == source_leader.read_bytes()
+        assert leader.is_symlink() == (mode == "link"), (
+            f"sync changed the {mode} install mode"
+        )
+        must_run(installed_validate(target))
+        must_run(init_sh(target, "--strict"))
+
+
+def check_generic(base: Path) -> None:
+    target = install_target(base, "generic-link", "generic", "link")
+    assert (target / ".harness").is_symlink()
+    assert (target / ".agents/skills/sdd-spec/SKILL.md").is_symlink()
+    assert (target / ".agents/specs.md").is_symlink()
+    assert_not_opencode(target)
+    assert_not_orchestrator(target)
+    must_run(init_sh(target, "--strict"))
+
+
+def check_combined(base: Path) -> None:
+    target = install_target(
+        base, "combined-vendor", "t3-code,antigravity,opencode", "vendor"
+    )
+    orchestrator = target / ".agents/skills/harness-orchestrator/SKILL.md"
+    assert orchestrator.is_file()
+    assert not orchestrator.is_symlink()
+    assert orchestrator.read_bytes() == (
+        ROOT / ".agents/skills/harness-orchestrator/SKILL.md"
+    ).read_bytes()
+    assert (target / "opencode.json").is_file()
+    assert {
+        path.stem for path in (target / ".opencode/agents").glob("*.md")
+    } == AGENTS
+    assert_absent(target, ".opencode/agents/github-handler.md")
+    marker = read_json(target / ".harness/VENDOR")
+    assert marker["runners"] == ["t3-code", "antigravity", "opencode"]
+    shared = marker["shared"]
+    assert list(shared).count(
+        ".agents/skills/harness-orchestrator/SKILL.md"
+    ) == 1, "the orchestrator skill must be deduplicated"
+    must_run(init_sh(target, "--strict"))
+
+
+# --------------------------------------------------------------------------
+# 4. Test-lock lifecycle
+# --------------------------------------------------------------------------
+
+
+def check_test_lock(base: Path) -> None:
+    target = install_target(base, "lock-vendor")
+    write_spec(target, 1, "demo_feature")
+    test_file = target / "tests/test_demo.py"
+    test_file.parent.mkdir()
+    test_file.write_text(
+        "def test_demo():\n    assert True\n", encoding="utf-8"
+    )
+    handoff = target / "progress/tests_demo_feature.md"
+    handoff.write_text("# Handoff\n\nTHIS IS THE TESTS\n", encoding="utf-8")
+    set_features(
+        target, [feature(name="demo_feature", sdd=True, status="in_progress")]
+    )
+    harness = [PYTHON, target / ".harness/bin/harness"]
+    lock = target / "progress/tests_demo_feature.lock.json"
+
+    created = must_run(
+        [
+            *harness,
+            "test-lock",
+            "create",
+            "demo_feature",
+            "--files",
+            "tests/test_demo.py",
+            "--target",
+            target,
+        ]
+    )
+    expect(created, "OK:")
+    assert lock.is_file(), "test-lock create did not write the lock"
+    document = read_json(lock)
+    assert document["feature"] == "demo_feature"
+    assert set(document["files"]) == {
+        "tests/test_demo.py",
+        "specs/001_demo_feature/tests.md",
+    }, document["files"]
+    assert document["handoff_path"] == "progress/tests_demo_feature.md"
+    assert document["handoff_sha256"]
+    assert document["deleted"] == []
+
+    verify = [*harness, "test-lock", "verify", "demo_feature", "--target", target]
+    must_run(verify)
+    must_run(installed_validate(target))
+
+    # A single-byte tamper of a locked test fails both checks.
+    original = test_file.read_bytes()
+    test_file.write_bytes(original + b"\n")
+    tampered = must_fail(verify)
+    expect(tampered, "MODIFIED: tests/test_demo.py")
+    tampered_validate = must_fail(installed_validate(target))
+    expect(tampered_validate, "MODIFIED: tests/test_demo.py")
+    test_file.write_bytes(original)
+    must_run(verify)
+    must_run(installed_validate(target))
+
+    # The handoff document is locked too.
+    original_handoff = handoff.read_bytes()
+    handoff.write_bytes(original_handoff + b"\n")
+    tampered_handoff = must_fail(verify)
+    expect(tampered_handoff, "MODIFIED: progress/tests_demo_feature.md (handoff)")
+    expect(must_fail(installed_validate(target)), "handoff")
+    handoff.write_bytes(original_handoff)
+    must_run(verify)
+    must_run(installed_validate(target))
+
+    # A locked deleted file must stay deleted.
+    must_run(
+        [
+            *harness,
+            "test-lock",
+            "create",
+            "demo_feature",
+            "--files",
+            "tests/test_demo.py",
+            "--deleted",
+            "tests/test_gone.py",
+            "--target",
+            target,
+        ]
+    )
+    must_run(verify)
+    gone = target / "tests/test_gone.py"
+    gone.write_text("def test_gone():\n    pass\n", encoding="utf-8")
+    resurrected = must_fail(verify)
+    expect(resurrected, "RESURRECTED: tests/test_gone.py")
+    expect(must_fail(installed_validate(target)), "RESURRECTED")
+    gone.unlink()
+    must_run(verify)
+    must_run(installed_validate(target))
+
+    # Paths may never escape the target.
+    escaped = must_fail(
+        [
+            *harness,
+            "test-lock",
+            "create",
+            "demo_feature",
+            "--files",
+            "../outside.py",
+            "--target",
+            target,
+        ]
+    )
+    expect(escaped, "path escapes target")
+    must_run(verify)
+
+    # Closing a feature forbids every per-feature artifact.
+    set_features(
+        target, [feature(name="demo_feature", sdd=True, status="done")]
+    )
+    leftover_lock = must_fail(installed_validate(target))
+    expect(leftover_lock, "tests_demo_feature.lock.json")
+    for prefix in ("spec", "tests", "impl", "review"):
+        (target / f"progress/{prefix}_demo_feature.md").write_text(
+            "# Feature artifact\n", encoding="utf-8"
+        )
+    active = target / "progress/active/demo_feature.md"
+    active.parent.mkdir()
+    active.write_text("# Active work\n", encoding="utf-8")
+    leftovers = must_fail(installed_validate(target))
+    for name in (
+        "spec_demo_feature.md",
+        "tests_demo_feature.md",
+        "impl_demo_feature.md",
+        "review_demo_feature.md",
+        "tests_demo_feature.lock.json",
+        "active/demo_feature.md",
+    ):
+        expect(leftovers, name)
+    for prefix in ("spec", "tests", "impl", "review"):
+        (target / f"progress/{prefix}_demo_feature.md").unlink()
+    active.unlink()
+    lock.unlink()
+    must_run(installed_validate(target))
+
+
+# --------------------------------------------------------------------------
+# 5. SDD invariants
+# --------------------------------------------------------------------------
+
+
+def check_sdd_invariants(base: Path) -> None:
+    target = install_target(base, "sdd-vendor")
+    set_features(
+        target,
+        [feature(name="sdd_demo", title="SDD demo", sdd=True, status="spec_ready")],
+    )
+    expect(must_fail(validate(target)), "missing spec folder")
+
+    spec = target / "specs/001_sdd_demo"
+    spec.mkdir(parents=True)
+    (spec / "requirements.md").write_text(
+        "# Requirements\n\n"
+        "## R1\n\nThe system MUST work.\n\n"
+        "## R2\n\nThe system MUST also work.\n",
         encoding="utf-8",
     )
     (spec / "tasks.md").write_text(
-        "# Tasks\n\n- [x] T1 — Do it. Covers: R1.\n",
+        "# Tasks\n\n- [x] T1 — Do it. Covers: R1, R2.\n", encoding="utf-8"
+    )
+    (spec / "design.md").write_text("# Design\n\nNo slice yet.\n", encoding="utf-8")
+    expect(must_fail(validate(target)), "no '## Slice' section")
+
+    (spec / "design.md").write_text(
+        "# Design\n\n"
+        "## Slice\n\n"
+        "- **Entry point:** CLI.\n"
+        "- **Layers:** CLI, service.\n"
+        "- **Demo:** `demo`.\n",
         encoding="utf-8",
     )
+    expect(must_fail(validate(target)), "Slice is missing: enabler")
+
+    (spec / "design.md").write_text(SLICE, encoding="utf-8")
+    must_run(validate(target))
+
+    set_features(
+        target,
+        [feature(name="sdd_demo", title="SDD demo", sdd=True, status="done")],
+    )
+    missing_tests = must_fail(validate(target))
+    expect(missing_tests, "missing")
+    expect(missing_tests, "tests.md")
+
+    (spec / "tests.md").write_text(
+        "# Tests\n\n- `test_work` covers R1.\n", encoding="utf-8"
+    )
+    uncovered = must_fail(validate(target))
+    expect(uncovered, "requirement R2 is not covered by tests.md")
+    (spec / "tests.md").write_text(
+        "# Tests\n\n- `test_work` covers R1 and R2.\n", encoding="utf-8"
+    )
+    must_run(validate(target))
+
+    with (spec / "tasks.md").open("a", encoding="utf-8") as handle:
+        handle.write("- [ ] T2 — Later. Covers: R2.\n")
+    expect(must_fail(validate(target)), "unchecked task")
+    (spec / "tasks.md").write_text(
+        (spec / "tasks.md")
+        .read_text(encoding="utf-8")
+        .replace("- [ ] T2", "- [x] T2"),
+        encoding="utf-8",
+    )
+    must_run(validate(target))
 
 
-def set_checks(target: Path, checks: list[dict] | None = None) -> None:
-    path = target / "harness.config.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    data["checks"] = checks if checks is not None else [
+# --------------------------------------------------------------------------
+# 6. Effort lanes and parallel progress
+# --------------------------------------------------------------------------
+
+
+def check_efforts(base: Path) -> None:
+    target = install_target(base, "effort-link", "generic", "link")
+    set_features(target, [feature(name="quick_pass", effort="quick")])
+    must_run(validate(target))
+    assert not (target / "specs/001_quick_pass").exists(), (
+        "quick effort must not require a spec folder"
+    )
+
+    set_features(
+        target, [feature(name="quick_pass", effort="quick", sdd=True)]
+    )
+    expect(
+        must_fail(validate(target)),
+        "cannot be combined with sdd: true",
+    )
+
+    set_features(
+        target, [feature(name="quick_pass", effort="quick", acceptance=[])]
+    )
+    expect(
+        must_fail(validate(target)),
+        "effort 'quick' requires acceptance criteria",
+    )
+
+    set_features(target, [feature(name="bad_effort", effort="invalid")])
+    expect(must_fail(validate(target)), "'effort' must be one of")
+
+    # Role options accept string/boolean maps and reject other types.
+    set_features(target, [feature(name="quick_pass", effort="quick")])
+
+    def set_role(role_cfg: dict[str, Any]) -> None:
+        edit_json(
+            target / "harness.config.json",
+            lambda data: data.setdefault("agents", {})
+            .setdefault("roles", {})
+            .__setitem__("implementer", role_cfg),
+        )
+
+    set_role(
         {
-            "name": "smoke",
-            "command": "python3 -c \"print('ok')\"",
-            "required": True,
+            "tier": "coding",
+            "provider": "opencode",
+            "model": "opencode-go/deepseek-v4.1-flash",
+            "options": {"variant": "max", "fast": False},
         }
-    ]
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-
-
-def set_status(target: Path, feature_id: int, status: str) -> None:
-    path = target / "feature_list.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    for feature in data["features"]:
-        if feature.get("id") == feature_id:
-            feature["status"] = status
-            break
-    else:
-        raise AssertionError(f"feature {feature_id} not found")
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-
-
-def validate(target: Path) -> subprocess.CompletedProcess[str]:
-    return run([sys.executable, str(VALIDATE), str(target)])
-
-
-def assert_epic_workflow(target: Path) -> None:
-    """Check shipped instructions offline, not GitHub behavior or Git execution."""
-    rules = {
-        ".agents/specs.md": (
-            "same `initiative`", "ascending feature `id`", "no parallel",
-            "review and user gates", "PR to merge", "git fetch <remote>",
-            "development", "main", "master", "remote default", "ambiguous",
-            "git merge --ff-only <remote>/<base>", "dirty", "divergent",
-            "never reset", "auto-stash", "actual PR state", "squash", "rebase",
-            "preserve local reviewed commits", "published work",
-            "previous unmerged feature branch", "retarget", "gh pr create --base",
-            "no aggregate epic PR", "explicit", "merge permission",
-            "gh stack init feature/<name>", "gh stack add feature/<name>",
-            "gh stack submit --auto", "gh stack view --json",
-        ),
-        ".opencode/agents/leader.md": (
-            "initiative", "ascending feature `id`", "no parallel",
-            "review and user gates", "PR to merge", "branch preparation",
-            "actual PR state", "retarget", "explicit",
-            "gh stack init", "gh stack add", "gh stack submit --auto",
-            "gh stack view --json",
-        ),
-        ".opencode/agents/github-handler.md": (
-            "Non-interactive only", "gh stack view --json", "gh stack init",
-            "gh stack add", "gh stack submit --auto", "strictly linear",
-            "explicit user authorization", "stacked PRs are not enabled",
-        ),
-        ".opencode/agents/spec-author.md": (
-            "initiative", "ascending feature `id`", "no parallel", "predecessor",
-        ),
-        ".opencode/agents/implementer.md": (
-            "feature/<name>", "branch preparation", "actual PR state", "stop",
-        ),
-        ".opencode/agents/reviewer.md": (
-            "branch preparation", "actual PR state", "retarget", "not yet authorized",
-        ),
-        "CHECKPOINTS.md": (
-            "initiative", "ascending feature `id`", "actual PR state", "gh stack",
-        ),
-        "AGENTS.md": (
-            "initiative", ".agents/specs.md#epics-and-stacked-prs", "gh stack",
-        ),
-        ".agents/conventions.md": (
-            "feature/<name>", "development", ".agents/specs.md#epics-and-stacked-prs",
-        ),
-        ".agents/style.md": (
-            "previous unmerged feature branch", "epic", "ordered", "verification",
-            "no aggregate epic PR", ".agents/specs.md#epics-and-stacked-prs",
-        ),
-    }
-    for relative, phrases in rules.items():
-        for root in (ROOT, target):
-            text = " ".join((root / relative).read_text(encoding="utf-8").lower().split())
-            for phrase in phrases:
-                assert phrase.lower() in text, f"{relative}: missing epic rule: {phrase}"
-    for relative in (".agents/specs.md", "CHECKPOINTS.md") + tuple(
-        f".opencode/agents/{role}.md"
-        for role in ("leader", "spec-author", "implementer", "reviewer")
-    ):
-        assert (target / relative).read_text() == (ROOT / relative).read_text(), relative
-    assert json.loads((target / "harness.config.json").read_text())["sdd"]["default"] is True
-    schema = json.loads((target / ".harness/schema/feature_list.schema.json").read_text())
-    feature = schema["properties"]["features"]["items"]
-    assert feature["properties"]["initiative"] == {"type": "string"}
-    assert "initiative" not in feature["required"], "epics must remain optional"
-
-
-def assert_test_generator_install(target: Path, mode: str) -> None:
-    """Exercise the installed validator and repair only a target file/link."""
-    relative = ".opencode/agents/test-generator.md"
-    assert_file(target, relative)
-    agent = target / relative
-    source = (ROOT / relative).read_bytes()
-    assert agent.read_bytes() == source, "test-generator must be a shared asset"
-    assert agent.is_symlink() == (mode == "link"), "wrong test-generator install mode"
-    assert re.search(r"^mode:\s*subagent\s*$", agent.read_text(), re.MULTILINE)
-    assert {path.stem for path in agent.parent.glob("*.md")} == {
-        "leader", "spec-author", "test-generator", "implementer", "reviewer",
-        "github-handler",
-    }, "target must ship all six agents"
-    command = [sys.executable, str(target / ".harness/bin/validate.py"), str(target)]
-    must_run(command)
-    agent.unlink()  # Never unlink via .harness or resolve the target symlink first.
-    missing = must_fail(command)
-    assert f"missing required file: {relative}" in missing.stdout, missing.stdout
-    diagnostics, separator, summary = missing.stdout.partition("\nSummary\n")
-    assert diagnostics.count("[FAIL]") == 1, missing.stdout
-    assert separator and "harness not ready (1 failure(s)," in summary, missing.stdout
-    assert (ROOT / relative).read_bytes() == source, "source agent was modified"
-    must_run([sys.executable, str(HARNESS), "sync", str(target)])
-    assert agent.read_bytes() == source, "sync must restore the sixth agent"
-    assert agent.is_symlink() == (mode == "link"), "sync changed install mode"
-    must_run(command)
-    must_run([sys.executable, str(HARNESS), "doctor", str(target)])
-    assert json.loads((target / "harness.config.json").read_text())["sdd"]["default"] is True
-
-
-def assert_test_generator_workflow(target: Path) -> None:
-    """Small instruction checks, not a claim of shell sandbox enforcement."""
-    rules = {
-        ".agents/specs.md": (
-            "THIS IS THE TESTS -> progress/tests_<name>.md", "N/A", "tests.md",
-            "deletes its per-feature progress",
-        ),
-        ".opencode/agents/leader.md": (
-            "THIS IS THE TESTS", "progress/tests_<name>.md", "progress/*_<name>.md",
-        ),
-        ".opencode/agents/test-generator.md": (
-            "THIS IS THE TESTS -> progress/tests_<name>.md", "R<n>", "acceptance", "RED",
-            "tests.md",
-        ),
-        ".opencode/agents/implementer.md": (
-            "progress/tests_<name>.md", "test-generator", "RED", "GREEN", "stop", "tests.md",
-        ),
-        ".opencode/agents/reviewer.md": ("test-generator", "unchanged", "RED", "GREEN", "tests.md"),
-        "AGENTS.md": ("test-generator", "THIS IS THE TESTS", "per-feature progress artifacts"),
-        "CHECKPOINTS.md": ("six agents", "test-generator", "RED", "tests.md"),
-        ".agents/conventions.md": ("test-generator",),
-        ".opencode/commands/next-feature.md": ("test-generator",),
-        ".opencode/commands/close-session.md": ("progress/{spec,tests,impl,review}_<name>.md",),
-    }
-    for relative, phrases in rules.items():
-        for root in (ROOT, target):
-            text = " ".join((root / relative).read_text().lower().split())
-            for phrase in phrases:
-                assert phrase.lower() in text, f"{relative}: missing test rule: {phrase}"
-    for relative, phrase in {
-        "templates/project-AGENTS.md": "delete the feature's per-feature progress artifacts",
-        "templates/agents/conventions.md": "progress/{spec,tests,impl,review}_<name>.md",
-        "README.md": "deleted when the feature reaches `done`",
-    }.items():
-        text = " ".join((ROOT / relative).read_text().lower().split())
-        assert phrase in text, f"{relative}: missing progress cleanup rule: {phrase}"
-    process = (target / ".agents/specs.md").read_text().replace("`", "")
-    flow = r"\s*(?:→|->)\s*".join(
-        ("leader", "test-generator", "leader", "implementer", "reviewer")
     )
-    assert re.search(flow, process), "missing canonical five-agent handoff flow"
-    readme = " ".join((ROOT / "README.md").read_text().lower().split())
-    for phrase in ("six agents", "test-generator", "frontmatter", "project-owned", "manual"):
-        assert phrase in readme, f"README.md: missing migration/tailoring rule: {phrase}"
+    must_run(validate(target))
 
-    # Existing frontmatter uses ordered action/resource/effect rules; no YAML dependency.
-    for role in ("test-generator", "implementer"):
-        text = (target / f".opencode/agents/{role}.md").read_text()
-        frontmatter = text.split("---", 2)[1]
-        edits = re.findall(
-            r'- action: edit\s+resource: "([^"]+)"\s+effect: (allow|deny)', frontmatter
-        )
-        paths = (
-            "tests/test_demo.py", "tests/fixtures/demo.json", "src/demo.test.ts",
-            "fixtures/demo.json", "__snapshots__/demo.snap", "bin/selftest.py",
-            "progress/tests_demo.md",
-        )
-        if role == "test-generator":
-            paths += ("src/production.py",)
-        for path in paths:
-            matches = [effect for pattern, effect in edits if fnmatch.fnmatchcase(path, pattern)]
-            expected = (
-                "allow" if role == "test-generator" and path != "src/production.py" else "deny"
-            )
-            assert matches and matches[-1] == expected, f"{role}: edit {path} must be {expected}"
-
-
-def assert_test_generator_blockers(target: Path) -> None:
-    """Amendment: generator stops with REQUIREMENTS_MISSING or GATE_OPEN markers."""
-    rules = {
-        ".opencode/agents/test-generator.md": (
-            "REQUIREMENTS_MISSING -> progress/tests_<name>.md",
-            "GATE_OPEN -> progress/tests_<name>.md",
-            "never invent", "bypass", "which gate",
-        ),
-        ".opencode/agents/leader.md": (
-            "REQUIREMENTS_MISSING -> progress/tests_<name>.md",
-            "GATE_OPEN -> progress/tests_<name>.md",
-            "clarification path", "gates to close", "partial",
-        ),
-        ".agents/specs.md": (
-            "REQUIREMENTS_MISSING -> progress/tests_<name>.md",
-            "GATE_OPEN -> progress/tests_<name>.md",
-            "clarification path", "gates to close",
-        ),
-        "AGENTS.md": ("requirements_missing", "gate_open"),
-    }
-    for relative, phrases in rules.items():
-        for root in (ROOT, target):
-            text = " ".join((root / relative).read_text().lower().split())
-            for phrase in phrases:
-                assert phrase.lower() in text, f"{relative}: missing stop rule: {phrase}"
-    for relative in ("templates/project-AGENTS.md", "README.md"):
-        text = " ".join((ROOT / relative).read_text().lower().split())
-        for phrase in ("requirements_missing", "gate_open"):
-            assert phrase in text, f"{relative}: missing stop-rule parity: {phrase}"
-
-
-def assert_project_docs(target: Path, mode: str) -> None:
-    """Inherited harness docs are read-only; project notes use `-project` siblings."""
-    for base in ("CHECKPOINTS.md", ".agents/specs.md"):
-        path = Path(base)
-        sibling = path.with_name(f"{path.stem}-project.md")
-        assert_file(target, str(sibling))
-        assert not (target / sibling).is_symlink(), f"{sibling} must be project-owned"
-        assert not (ROOT / sibling).exists(), f"{sibling} must not leak into the source"
-    sibling = target / ".agents/specs-project.md"
-    with sibling.open("a", encoding="utf-8") as handle:
-        handle.write("\nProject addition.\n")
-    must_run([sys.executable, str(HARNESS), "sync", str(target)])
-    assert "Project addition." in sibling.read_text(encoding="utf-8"), (
-        "sync must never overwrite a -project sibling"
+    set_role({"tier": "coding", "options": ["max"]})
+    expect(
+        must_fail(validate(target)),
+        "agents.roles.implementer.options must be an object",
     )
-    if mode != "vendor":
-        return
-    checkpoints = target / "CHECKPOINTS.md"
-    with checkpoints.open("a", encoding="utf-8") as handle:
-        handle.write("\nLocal edit.\n")
-    modified = must_fail([sys.executable, str(VALIDATE), str(target)])
-    assert "inherited harness file was modified: CHECKPOINTS.md" in modified.stdout, (
-        "the validator must reject local edits to inherited docs"
+
+    set_role({"tier": "coding", "options": {"variant": 3}})
+    expect(
+        must_fail(validate(target)),
+        "agents.roles.implementer.options.variant must be a string or boolean",
     )
-    must_run([sys.executable, str(HARNESS), "sync", str(target)])
-    assert checkpoints.read_bytes() == (ROOT / "CHECKPOINTS.md").read_bytes(), (
-        "sync must restore the inherited doc"
+
+
+def check_parallel(base: Path) -> None:
+    target = install_target(base, "parallel-link", "generic", "link")
+    set_max_in_progress(target, 2)
+    active = target / "progress/active"
+    active.mkdir()
+    for name in ("alpha", "beta"):
+        (active / f"{name}.md").write_text("# Work\n", encoding="utf-8")
+    set_features(
+        target,
+        [
+            feature(id=1, name="alpha", sdd=False, status="in_progress"),
+            feature(id=2, name="beta", sdd=False, status="in_progress"),
+            feature(id=3, name="gamma", sdd=False),
+        ],
     )
-    must_run([sys.executable, str(VALIDATE), str(target)])
+    must_run(validate(target))
+
+    (active / "alpha.md").write_text("", encoding="utf-8")
+    expect(
+        must_fail(validate(target)), "progress/active/alpha.md is empty"
+    )
+    (active / "alpha.md").write_text("# Work\n", encoding="utf-8")
+    must_run(validate(target))
+
+    set_features(
+        target,
+        [
+            feature(id=1, name="alpha", sdd=False, status="in_progress"),
+            feature(id=2, name="beta", sdd=False, status="in_progress"),
+            feature(id=3, name="gamma", sdd=False, status="in_progress"),
+        ],
+    )
+    expect(
+        must_fail(validate(target)), "3 features are in_progress (max 2)"
+    )
 
 
-def assert_doc_policy() -> None:
-    """Docs, layout and names are verified by review/init.sh, never by tests."""
-    rules = {
-        ".agents/specs.md": ("never tested", "directory structure and file names", "-project"),
-        "CHECKPOINTS.md": ("never test", "-project"),
-        "AGENTS.md": ("never test", "-project"),
-        ".agents/conventions.md": ("-project",),
-        ".agents/architecture.md": ("-project",),
-        "README.md": ("-project",),
-    }
-    for relative, phrases in rules.items():
-        text = " ".join((ROOT / relative).read_text(encoding="utf-8").lower().split())
-        for phrase in phrases:
-            assert phrase.lower() in text, f"{relative}: missing project-doc rule: {phrase}"
-    for relative, phrases in {
-        "templates/project-AGENTS.md": ("never test", "-project"),
-        "templates/agents/conventions.md": ("-project",),
-    }.items():
-        text = " ".join((ROOT / relative).read_text(encoding="utf-8").lower().split())
-        for phrase in phrases:
-            assert phrase.lower() in text, f"{relative}: missing project-doc rule: {phrase}"
+# --------------------------------------------------------------------------
+# 7. Protected paths
+# --------------------------------------------------------------------------
 
 
-def assert_github_handler(target: Path, mode: str) -> None:
-    """Check the sixth agent, its low-reasoning model and the git/gh guard."""
-    relative = ".opencode/agents/github-handler.md"
-    assert_file(target, relative)
-    agent = target / relative
-    source = (ROOT / relative).read_bytes()
-    assert agent.read_bytes() == source, "github-handler must be a shared asset"
-    assert agent.is_symlink() == (mode == "link"), "wrong github-handler install mode"
-    text = agent.read_text(encoding="utf-8")
-    assert re.search(r"^mode:\s*subagent\s*$", text, re.MULTILINE)
-    assert "model: opencode-go/deepseek-v4.1-flash#low" in text
-    for phrase in (
-        "only agent", "leader", "OK", "KO: <one-line reason>",
-        "gh stack", "Non-interactive only", "gh stack view --json", "gh stack init",
-        "gh stack add", "gh stack submit --auto", "strictly linear",
-        "explicit user authorization",
-    ):
-        assert phrase in text, f"github-handler: missing {phrase}"
-    for relative in (
-        ".opencode/agents/github-handler.md",
-        ".opencode/agents/leader.md",
-        ".agents/specs.md",
-        "AGENTS.md",
-    ):
-        for root in (ROOT, target):
-            normalized = " ".join(
-                (root / relative).read_text(encoding="utf-8").lower().split()
-            )
-            assert "prior explicit user permission" in normalized, (
-                f"{relative}: missing launch-permission rule"
-            )
-    assert {path.stem for path in agent.parent.glob("*.md")} == {
-        "leader", "spec-author", "test-generator", "implementer", "reviewer",
-        "github-handler",
-    }, "target must ship all six agents"
+def check_protected_paths(base: Path) -> None:
+    target = install_target(base, "protected-vendor")
+    set_protected_paths(target, ["src/**"])
+    git(target, "init", "-b", "main")
+    git(target, "config", "user.name", "Harness Test")
+    git(target, "config", "user.email", "test@example.invalid")
+    git(target, "add", "-A")
+    git(target, "commit", "-m", "chore: baseline")
 
-    frontmatter = text.split("---", 2)[1]
-    for command in ("git", "gh"):
-        assert re.search(
-            rf'- action: shell\s+resource: "{command} \*"\s+effect: allow',
-            frontmatter,
-        ), f"github-handler must be allowed to run {command}"
-    for command in (
-        "gh stack push*", "gh stack submit*", "gh stack sync*",
-        "gh stack rebase*", "gh stack link*",
-    ):
-        assert re.search(
-            rf'- action: shell\s+resource: "{re.escape(command)}"\s+effect: ask',
-            frontmatter,
-        ), f"github-handler must ask before {command}"
-    for command in ("gh stack merge*", "gh stack modify*"):
-        assert re.search(
-            rf'- action: shell\s+resource: "{re.escape(command)}"\s+effect: deny',
-            frontmatter,
-        ), f"github-handler must deny {command}"
+    must_run(validate(target, "--check-protected-paths"))
+    source = target / "src"
+    source.mkdir()
+    (source / "app.py").write_text("print('app')\n", encoding="utf-8")
+    modified = must_fail(validate(target, "--check-protected-paths"))
+    expect(modified, "protected path modified: src/app.py")
+    must_run(validate(target))
 
-    wanted = {
-        ("shell", "git *", "deny"),
-        ("shell", "gh *", "deny"),
-        ("shell", "git status *", "allow"),
-        ("shell", "gh pr view *", "allow"),
-        ("shell", "gh extension list*", "allow"),
-        ("shell", "gh stack view --json*", "allow"),
-    }
-    for root in (ROOT, target):
-        rules = json.loads((root / "opencode.json").read_text(encoding="utf-8"))[
-            "permissions"
+    (source / "app.py").unlink()
+    source.rmdir()
+    docs = target / "docs"
+    docs.mkdir()
+    (docs / "note.md").write_text("# Note\n", encoding="utf-8")
+    untouched = must_run(validate(target, "--check-protected-paths"))
+    expect(untouched, "protected paths untouched")
+
+
+# --------------------------------------------------------------------------
+# 8. Deterministic git CLI (offline bare remote + clone)
+# --------------------------------------------------------------------------
+
+
+def check_git_cli(base: Path) -> None:
+    seed = base / "git-seed"
+    seed.mkdir()
+    git(seed, "init", "-b", "main")
+    git(seed, "config", "user.name", "Harness Test")
+    git(seed, "config", "user.email", "test@example.invalid")
+    (seed / "README.md").write_text("base\n", encoding="utf-8")
+    git(seed, "add", "README.md")
+    git(seed, "commit", "-m", "chore: init")
+    git(seed, "branch", "development")
+
+    remote = base / "git-remote.git"
+    must_run(["git", "init", "--bare", "-b", "main", remote])
+    git(seed, "remote", "add", "origin", remote)
+    git(seed, "push", "origin", "main", "development")
+
+    work = base / "git-work"
+    must_run(["git", "clone", remote, work])
+    git(work, "config", "user.name", "Harness Test")
+    git(work, "config", "user.email", "test@example.invalid")
+
+    command = [PYTHON, HARNESS, "git"]
+    unapproved = must_fail(
+        [*command, "prepare", "demo_feat", "--target", work]
+    )
+    expect(unapproved, "explicit user approval")
+
+    (work / "dirty.txt").write_text("dirty\n", encoding="utf-8")
+    dirty = must_fail(
+        [*command, "prepare", "demo_feat", "--target", work, "--approved"]
+    )
+    expect(dirty, "working tree is dirty")
+    (work / "dirty.txt").unlink()
+
+    prepared = must_run(
+        [
+            *command,
+            "prepare",
+            "--feature",
+            "demo_feat",
+            "--target",
+            work,
+            "--approved",
+            "--json",
         ]
-        actual = {(rule["action"], rule["resource"], rule["effect"]) for rule in rules}
-        assert wanted <= actual, f"{root}/opencode.json: missing git/gh guard rules"
+    )
+    payload = json.loads(prepared.stdout)
+    assert payload["status"] == "OK", payload
+    assert payload["base"] == "development", payload
+    assert payload["branch"] == "feature/demo_feat", payload
+    assert payload["remote"] == "origin", payload
+    assert git(work, "branch", "--show-current").stdout.strip() == (
+        "feature/demo_feat"
+    )
+
+    (work / "demo.txt").write_text("demo\n", encoding="utf-8")
+    non_conventional = must_fail(
+        [
+            *command,
+            "commit",
+            "--message",
+            "bad message",
+            "--files",
+            "demo.txt",
+            "--target",
+            work,
+            "--approved",
+        ]
+    )
+    expect(non_conventional, "conventional commit")
+
+    committed = must_run(
+        [
+            *command,
+            "commit",
+            "--message",
+            "feat: add demo",
+            "--files",
+            "demo.txt",
+            "--target",
+            work,
+            "--approved",
+            "--json",
+        ]
+    )
+    commit = json.loads(committed.stdout)
+    assert commit["status"] == "OK", commit
+    assert commit["branch"] == "feature/demo_feat", commit
+    assert git(work, "rev-parse", "HEAD").stdout.strip() == commit["sha"]
+
+    pushed = must_run(
+        [
+            *command,
+            "push",
+            "--remote",
+            "origin",
+            "--target",
+            work,
+            "--approved",
+            "--json",
+        ]
+    )
+    assert json.loads(pushed.stdout)["status"] == "OK"
+    remote_head = must_run(
+        ["git", "--git-dir", remote, "rev-parse", "refs/heads/feature/demo_feat"]
+    ).stdout.strip()
+    assert remote_head == commit["sha"], "push did not reach the bare remote"
+
+    git(work, "checkout", "development")
+    protected = must_fail(
+        [*command, "push", "--remote", "origin", "--target", work, "--approved"]
+    )
+    expect(protected, "refusing to push protected branch 'development'")
+
+    # Committing dirty work on a base branch can safely create a new branch.
+    dev_head = git(work, "rev-parse", "development").stdout.strip()
+    (work / "dirty_branch.txt").write_text("from dirty\n", encoding="utf-8")
+    protected_create = must_fail(
+        [
+            *command,
+            "commit",
+            "--create-branch",
+            "main",
+            "--message",
+            "feat: refuse protected branch",
+            "--files",
+            "dirty_branch.txt",
+            "--target",
+            work,
+            "--approved",
+        ]
+    )
+    expect(protected_create, "refusing to create protected branch 'main'")
+
+    branched = must_run(
+        [
+            *command,
+            "commit",
+            "--create-branch",
+            "feature/from_dirty",
+            "--message",
+            "feat: commit on new branch",
+            "--files",
+            "dirty_branch.txt",
+            "--target",
+            work,
+            "--approved",
+            "--json",
+        ]
+    )
+    branched_payload = json.loads(branched.stdout)
+    assert branched_payload["status"] == "OK", branched_payload
+    assert branched_payload["branch"] == "feature/from_dirty", branched_payload
+    assert git(work, "branch", "--show-current").stdout.strip() == "feature/from_dirty"
+    assert git(work, "rev-parse", "development").stdout.strip() == dev_head
+
+    (work / "another.txt").write_text("dup\n", encoding="utf-8")
+    existing_create = must_fail(
+        [
+            *command,
+            "commit",
+            "--create-branch",
+            "feature/from_dirty",
+            "--message",
+            "feat: reject existing branch",
+            "--files",
+            "another.txt",
+            "--target",
+            work,
+            "--approved",
+        ]
+    )
+    expect(existing_create, "branch feature/from_dirty already exists")
 
 
-def assert_gh_stack_skill(target: Path, mode: str) -> None:
-    """The official gh-stack skill is a shared asset that sync restores."""
-    source_root = ROOT / ".agents/skills/gh-stack"
-    skill = target / ".agents/skills/gh-stack/SKILL.md"
-    assert_file(target, ".agents/skills/gh-stack/SKILL.md")
-    assert skill.read_bytes() == (source_root / "SKILL.md").read_bytes(), (
-        "gh-stack skill must be a shared asset"
-    )
-    assert skill.is_symlink() == (mode == "link"), "wrong gh-stack skill install mode"
-    assert "name: gh-stack" in skill.read_text(encoding="utf-8")
-    license_file = skill.parent / "LICENSE"
-    assert_file(target, ".agents/skills/gh-stack/LICENSE")
-    assert license_file.read_bytes() == (source_root / "LICENSE").read_bytes()
-    assert license_file.is_symlink() == (mode == "link"), (
-        "wrong gh-stack license install mode"
-    )
-    for reference in ("commands.md", "stack-design.md", "troubleshooting.md"):
-        installed = skill.parent / "references" / reference
-        assert installed.is_file(), f"missing gh-stack reference: {reference}"
-        assert installed.read_bytes() == (
-            source_root / "references" / reference
-        ).read_bytes(), f"gh-stack reference changed: {reference}"
-    command = [sys.executable, str(target / ".harness/bin/validate.py"), str(target)]
-    must_run(command)
-    skill.unlink()  # Never unlink via .harness or resolve the target symlink first.
-    missing = must_fail(command)
-    assert "missing required file: .agents/skills/gh-stack/SKILL.md" in missing.stdout
-    must_run([sys.executable, str(HARNESS), "sync", str(target)])
-    assert skill.read_bytes() == (source_root / "SKILL.md").read_bytes(), (
-        "sync must restore the gh-stack skill"
-    )
-    assert skill.is_symlink() == (mode == "link"), "sync changed the skill install mode"
-    must_run(command)
+# --------------------------------------------------------------------------
+# Entry point
+# --------------------------------------------------------------------------
 
 
 def main() -> int:
-    sys.path.insert(0, str(ROOT / "bin"))
-    from validate import referenced_requirements
+    print("selftest: schema and requirement helpers")
+    check_schema_and_helpers()
 
-    assert referenced_requirements("Covers: R1–R3") == {1, 2, 3}
-    assert referenced_requirements("R1, R4-R5") == {1, 4, 5}
-
-    for schema in sorted((ROOT / "schema").glob("*.json")):
-        json.loads(schema.read_text(encoding="utf-8"))
+    checks: tuple[tuple[str, Callable[[Path], None]], ...] = (
+        ("mandatory runner selection", check_runner_selection),
+        ("t3-code vendor install", check_t3_code_vendor),
+        ("antigravity link install", check_antigravity_link),
+        ("opencode vendor and link installs", check_opencode),
+        ("generic install", check_generic),
+        ("combined runner install", check_combined),
+        ("test-lock lifecycle", check_test_lock),
+        ("SDD invariants", check_sdd_invariants),
+        ("effort lanes", check_efforts),
+        ("parallel progress", check_parallel),
+        ("protected paths", check_protected_paths),
+        ("deterministic git CLI", check_git_cli),
+    )
 
     with tempfile.TemporaryDirectory(prefix="harness-selftest-") as tmp:
         base = Path(tmp)
-
-        # 1. Vendor install is complete and valid.
-        vendor = base / "vendor-demo"
-        vendor.mkdir()
-        must_run(
-            [
-                sys.executable,
-                str(HARNESS),
-                "init",
-                str(vendor),
-                "--name",
-                "demo",
-                "--description",
-                "Demo project",
-                "--mode",
-                "vendor",
-                "--with",
-                "data-model,data-sources",
-            ]
-        )
-        for relative in (
-            "AGENTS.md",
-            "CHECKPOINTS.md",
-            "CHECKPOINTS-project.md",
-            "harness.config.json",
-            "feature_list.json",
-            "init.sh",
-            ".agents/specs.md",
-            ".agents/specs-project.md",
-            ".agents/architecture.md",
-            ".agents/data-model.md",
-            ".agents/data-sources.md",
-            ".opencode/agents/leader.md",
-            ".opencode/agents/spec-author.md",
-            ".opencode/agents/implementer.md",
-            ".opencode/agents/reviewer.md",
-            ".opencode/agents/github-handler.md",
-            ".opencode/commands/next-feature.md",
-            ".opencode/commands/close-session.md",
-            ".agents/skills/gh-stack/SKILL.md",
-            ".agents/skills/gh-stack/LICENSE",
-            ".agents/skills/gh-stack/references/commands.md",
-            ".agents/skills/gh-stack/references/stack-design.md",
-            ".agents/skills/gh-stack/references/troubleshooting.md",
-            "progress/current.md",
-            "progress/history.md",
-            "specs/_template/requirements.md",
-            ".harness/bin/validate.py",
-            ".harness/schema/feature_list.schema.json",
-        ):
-            assert_file(vendor, relative)
-        agents_text = (vendor / "AGENTS.md").read_text(encoding="utf-8")
-        assert "demo" in agents_text, "AGENTS.md was not rendered with the project name"
-        assert_epic_workflow(vendor)
-        set_checks(vendor)
-        assert_test_generator_install(vendor, "vendor")
-        assert_test_generator_workflow(vendor)
-        assert_test_generator_blockers(vendor)
-        assert_github_handler(vendor, "vendor")
-        assert_gh_stack_skill(vendor, "vendor")
-        assert_project_docs(vendor, "vendor")
-        assert_doc_policy()
-
-        # A legacy copy install without VENDOR is still detected and upgraded.
-        (vendor / ".harness/VENDOR").unlink()
-        must_run([sys.executable, str(HARNESS), "sync", str(vendor)])
-        assert (vendor / ".harness/VENDOR").is_file(), "sync must upgrade legacy installs"
-        assert validate(vendor).returncode == 0, "vendor install should validate"
-
-        # 2. The SDD gate rejects a missing spec and accepts a present spec.
-        add_feature(
-            vendor,
-            {
-                "id": 1,
-                "name": "demo_feature",
-                "title": "Demo feature",
-                "description": "Proves the SDD gate.",
-                "acceptance": ["the feature works"],
-                "initiative": "demo_epic",
-                "sdd": True,
-                "status": "spec_ready",
-            },
-        )
-        missing_spec = must_fail(
-            [sys.executable, str(VALIDATE), str(vendor)],
-        )
-        assert "missing spec folder" in missing_spec.stdout, (
-            "expected the validator to report a missing spec folder"
-        )
-        write_spec(vendor, 1, "demo_feature")
-        must_run([sys.executable, str(VALIDATE), str(vendor)])
-
-        # 3. A done sdd feature must not keep per-feature progress artifacts.
-        set_status(vendor, 1, "done")
-        must_run([sys.executable, str(VALIDATE), str(vendor)])
-        for prefix in ("spec", "tests", "impl", "review"):
-            (vendor / f"progress/{prefix}_demo_feature.md").write_text(
-                "# Feature artifact\n", encoding="utf-8"
-            )
-        leftovers = must_fail([sys.executable, str(VALIDATE), str(vendor)])
-        assert "still has per-feature progress artifacts" in leftovers.stdout, (
-            "expected the validator to reject leftover progress artifacts on done"
-        )
-        for prefix in ("spec", "tests", "impl", "review"):
-            (vendor / f"progress/{prefix}_demo_feature.md").unlink()
-        must_run([sys.executable, str(VALIDATE), str(vendor)])
-
-        # 3b. Layout/name violations fail the quick structural check.
-        bad = vendor / "specs/9_bad"
-        bad.mkdir()
-        malformed = must_fail([sys.executable, str(VALIDATE), str(vendor)])
-        assert "folder must be '<NNN>_<snake_case name>'" in malformed.stdout, (
-            "the validator must reject malformed spec folder names"
-        )
-        bad.rmdir()
-        must_run([sys.executable, str(VALIDATE), str(vendor)])
-
-        # 4. The generated init.sh runs setup + validation + checks.
-        must_run(["bash", str(vendor / "init.sh")], cwd=vendor)
-        must_run([sys.executable, str(HARNESS), "doctor", str(vendor)])
-
-        # A target with no checks fails the gate, with or without --strict.
-        set_checks(vendor, [])
-        must_fail(["bash", str(vendor / "init.sh")], cwd=vendor)
-        must_fail(["bash", str(vendor / "init.sh"), "--strict"], cwd=vendor)
-
-        # 5. Link install creates the harness symlink and shared symlinks.
-        linked = base / "link-demo"
-        linked.mkdir()
-        must_run(
-            [
-                sys.executable,
-                str(HARNESS),
-                "init",
-                str(linked),
-                "--name",
-                "link-demo",
-                "--mode",
-                "link",
-            ]
-        )
-        assert (linked / ".harness").is_symlink(), ".harness should be a symlink"
-        assert (linked / ".opencode/agents/leader.md").is_symlink(), (
-            "shared agents should be symlinked"
-        )
-        assert (linked / ".agents/specs.md").is_symlink(), (
-            "shared process docs should be symlinked"
-        )
-        assert_epic_workflow(linked)
-        add_feature(linked, {
-            "id": 1, "name": "epic_demo", "title": "Epic demo",
-            "initiative": "demo_epic", "sdd": False, "status": "pending",
-        })
-        set_checks(linked)
-        assert_test_generator_install(linked, "link")
-        assert_test_generator_workflow(linked)
-        assert_test_generator_blockers(linked)
-        assert_github_handler(linked, "link")
-        assert_gh_stack_skill(linked, "link")
-        assert_project_docs(linked, "link")
-        must_fail(
-            [
-                sys.executable,
-                str(HARNESS),
-                "init",
-                str(linked),
-                "--mode",
-                "vendor",
-            ]
-        )
-        assert (linked / ".harness").is_symlink(), (
-            "a failed mode switch must not delete the link"
-        )
-        must_run(["bash", str(linked / "init.sh")], cwd=linked)
-        must_run([sys.executable, str(HARNESS), "sync", str(linked)])
-        must_run([sys.executable, str(HARNESS), "doctor", str(linked)])
-
-        # Sync refreshes shared policy, never overwrites project-owned rules.
-        for target in (vendor, linked):
-            owned = ("AGENTS.md", ".agents/conventions.md", ".agents/style.md")
-            for relative in owned:
-                with (target / relative).open("a", encoding="utf-8") as handle:
-                    handle.write("\nProject-owned marker.\n")
-            before = {relative: (target / relative).read_text() for relative in owned}
-            must_run([sys.executable, str(HARNESS), "sync", str(target)])
-            assert_epic_workflow(target)
-            for relative in owned:
-                assert (target / relative).read_text() == before[relative], relative
-
-        # 6. A cloned linked target may have stale shared symlinks; init fixes them.
-        (linked / ".agents/specs.md").unlink()
-        (linked / ".agents/specs.md").symlink_to("wrong.md")
-        must_run([sys.executable, str(HARNESS), "init", str(linked)])
-        assert (linked / ".agents/specs.md").resolve() == (
-            ROOT / ".agents/specs.md"
-        ).resolve(), "init should refresh stale shared symlinks"
-
-        # 7. A cloned linked target has no .harness; init restores it.
-        (linked / ".harness").unlink()
-        must_run([sys.executable, str(HARNESS), "init", str(linked)])
-        assert (linked / ".harness").is_symlink(), (
-            "init should restore a missing .harness link"
-        )
-        must_run([sys.executable, str(HARNESS), "doctor", str(linked)])
+        for label, check in checks:
+            print(f"selftest: {label}")
+            check(base)
 
     print(
-        "selftest: OK (vendor + link + SDD gate + strict mode + epic workflow "
-        "+ test-generator + github-handler + gh-stack skill + project docs)"
+        "selftest: OK (schema + runner selection + t3-code/antigravity/opencode/"
+        "generic/combined installs + sync + recovery + strict gate + test-lock "
+        "lifecycle + SDD invariants + effort lanes + parallel progress + "
+        "protected paths + deterministic git CLI)"
     )
     return 0
 

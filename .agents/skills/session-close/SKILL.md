@@ -1,0 +1,46 @@
+---
+name: session-close
+description: "Close a reviewed feature or end a work session cleanly by verifying ./init.sh, updating feature_list.json to done, writing a compact history entry, deleting transient progress and test-lock artifacts, and creating the approved atomic commit. Use whenever closing a feature, finishing a session, cleaning up progress files, or committing reviewed changes—even if the user only says 'close this out', 'mark it done', 'wrap up the session', or 'commit the feature'."
+---
+
+# Session close
+
+Run CLI commands from the repository root using `.harness/bin/harness` in target
+repos or `bin/harness` in the harness source repo.
+
+## Preconditions
+
+Before modifying `feature_list.json` or `progress/`, verify:
+1. Reviewer verdict is `APPROVED` (and `./init.sh --strict` is green).
+2. The user has reviewed the uncommitted working tree and explicitly approved
+   closing. Without explicit approval, stop and change nothing.
+
+## Closing sequence
+
+1. **Re-run `./init.sh`**: confirm green exit 0 (including automatic
+   `test-lock verify` and all project checks).
+2. **Update queue**: set the feature's `status` to `"done"` in
+   `feature_list.json`.
+3. **Append compact history** (3–5 lines in `progress/history.md`) so the log
+   stays readable after 100+ features:
+   ```markdown
+   ### 2026-12-14 — #004 `user_login`
+   - Shipped: email/password login with signed session cookie and TTL expiry.
+   - Spec: `specs/004_user_login/` · Verified: `./init.sh --strict` (green).
+   ```
+4. **Delete transient artifacts**: remove `progress/spec_<name>.md`,
+   `progress/tests_<name>.md`, `progress/impl_<name>.md`,
+   `progress/review_<name>.md`, `progress/tests_<name>.lock.json` and
+   `progress/active/<name>.md` (if present). The spec folder and history entry
+   are the durable record; `validate.py` rejects leftovers on `done` features.
+5. **Reset live state**: in single-feature mode, reset `progress/current.md` to
+   its clean template and next-step line.
+6. **Atomic commit (only with explicit commit approval)**:
+   ```bash
+   harness git commit [--create-branch feature/<name>] --message "<conventional>" --files <paths...> --approved
+   ```
+   Use `--create-branch` when reviewed edits sit on a base branch and need a
+   new local feature branch from `HEAD` before committing. Require `OK`. If it
+   returns `KO`, restore `feature_list.json` and the removed artifacts rather
+   than leaving a half-closed state. Never push without separate explicit
+   approval.

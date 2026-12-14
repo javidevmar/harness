@@ -3,7 +3,9 @@
 Context for AI agents. General index: [`../AGENTS.md`](../AGENTS.md).
 
 Fill this file before the first feature. Keep it short and true; delete sections
-that do not apply.
+that do not apply. The harness process (`.agents/specs.md`, skills) and its
+deterministic CLI are shared assets; this document describes **this project's**
+system.
 
 ## System context
 
@@ -34,6 +36,13 @@ TODO: input → processing → storage → output
 - TODO: what each layer may and may not do.
 - TODO: what must never be duplicated or bypassed.
 - TODO: source-of-truth rules (for example schema ↔ models ↔ migrations).
+
+## Harness integration
+
+- Runner(s) installed for this project: TODO (`t3-code`, `antigravity`,
+  `opencode`, `generic`).
+- `agents.protected_paths` in `harness.config.json`: TODO.
+- Where the test lock and transient progress artifacts live: `progress/`.
 
 ## External dependencies
 

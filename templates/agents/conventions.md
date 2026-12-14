@@ -16,10 +16,13 @@ harness defaults.
 
 - Files, modules, classes, functions, database objects: TODO.
 - Feature `name`: `snake_case`, unique, stable; it becomes part of
-  `specs/<NNN>_<name>/`.
+  `specs/<NNN>_<name>/`, `feature/<name>` and every per-feature artifact.
 - Inherited harness docs are read-only; project additions use the sibling
   `<doc>-project.md` in the same directory (`.agents/specs-project.md`,
-  `CHECKPOINTS-project.md`). Never edit the base file.
+  `.agents/checkpoints-project.md`). Never edit the base file.
+- Transient artifacts: `progress/{spec,tests,impl,review}_<name>.md`,
+  `progress/tests_<name>.lock.json` and `progress/active/<name>.md`; the leader
+  deletes them at `done`.
 
 ## Dependencies
 
@@ -40,16 +43,22 @@ harness defaults.
 - Trust boundaries: TODO.
 - Secrets management: TODO.
 - What must never reach the client: TODO.
+- Paths in `agents.protected_paths` are read-only; `validate.py
+  --check-protected-paths` enforces it.
 
 ## Testing
 
 - Only `test-generator` creates, edits or deletes tests, fixtures, snapshots,
-  test assets, assertions, expected outputs and `progress/tests_<name>.md`.
-  Implementer reads/runs them only, reproduces contract RED, makes minimum
-  production GREEN and verifies tests unchanged from generator SHA baselines.
-  Test corrections/new coverage return through leader to generator before resume;
-  see [test handoff](specs.md#test-generation-and-handoff). The leader's closing
-  cleanup deletes the feature's whole progress artifacts at `done`.
+  test assets, assertions, expected outputs, `tests.md`,
+  `progress/tests_<name>.md` and `progress/tests_<name>.lock.json`. Implementer
+  reads and runs them only. Corrections and new coverage return through the
+  leader to the generator before resume; see
+  [tdd-handoff](skills/tdd-handoff/SKILL.md). The leader's closing cleanup
+  deletes the transient set at `done`.
+- The generator locks the handoff with
+  `.harness/bin/harness test-lock create <name> --files <paths...>
+  [--deleted <paths...>]`; `./init.sh` re-verifies every `in_progress` lock and
+  fails on drift. Never regenerate a lock to hide a test edit.
 - Tailor generator allow/implementer deny frontmatter for custom test paths.
   Conventional paths are not complete protection; shell is NOT sandboxed.
 - Documentation, directory structure and file names are never tested: verify
@@ -70,22 +79,34 @@ harness defaults.
 
 - Every behavior, CLI, schema or verification change updates the affected docs
   in the same change.
-- `progress/current.md` is written while working; `progress/history.md` is
-  append-only.
-- Delete the feature's `progress/{spec,tests,impl,review}_<name>.md` artifacts
-  when it reaches `done`; the spec folder and `history.md` are the record.
+- Each procedure has one source of truth in `.agents/skills/`; route to it, do
+  not copy its steps.
+- `progress/current.md` and `progress/active/<name>.md` are written while
+  working; `progress/history.md` is append-only.
+- Delete the feature's transient artifacts at `done`; the spec folder and
+  `history.md` are the durable record.
 
 ## Git
 
-- Only `github-handler` executes state-changing git/gh commands. Other agents
-  inspect read-only; the leader supplies the approved context and accepts only
-  `OK` or `KO: <reason>` from it. Never launch it without prior explicit user
-  permission, including branch preparation.
-- Conventional commits, atomic, English: TODO if different. PR titles use the
-  same conventional format as commit messages.
+- Only `.harness/bin/harness git <prepare|commit|push|pr|sync-stack> ...
+  --approved` mutates git/GitHub state. Everyone else inspects read-only; the
+  leader runs the CLI only with prior explicit user permission for that exact
+  operation.
+- Each operation needs its own approval; commit approval never authorizes a
+  push, and no approval implies a merge or force-push.
+- Conventional commits and PR titles, atomic, English: TODO if different. The
+  CLI validates them mechanically.
 - Commit only with explicit user approval; never push without approval.
 - Branch per feature: `feature/<name>`.
-- Prefer updated `development`, otherwise `main`/`master`; optional `initiative`
-  epics use ascending feature ids and one linear `gh stack`. Follow
-  [branch preparation and PR policy](../.agents/specs.md#epics-and-stacked-prs)
-  before edits; stop on dirty/divergent/ambiguous state, never discard work.
+- `prepare` prefers updated `development`, otherwise `main`/`master`; optional
+  `initiative` epics use ascending feature ids and one linear `gh stack`. Follow
+  [epic-workflow](skills/epic-workflow/SKILL.md) before edits; stop on
+  dirty/divergent/ambiguous state, never discard work.
+
+## Runners
+
+- Installed runners: TODO (`t3-code`, `antigravity`, `opencode`, `generic`).
+- Never edit inherited adapter files; change the harness source and sync.
+- Optional `agents.roles.<role>.tier` settings: TODO.
+- Project-specific skills live in `.agents/skills/` and do not fork an inherited
+  procedure.

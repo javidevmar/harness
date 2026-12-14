@@ -2,7 +2,8 @@
   "$schema": "./schema/harness.config.schema.json",
   "project": "harness",
   "description": "Portable, project-agnostic SDD harness.",
-  "harness_version": 1,
+  "harness_version": 2,
+  "runners": ["t3-code", "antigravity"],
   "language": "en",
   "feature_queue": false,
   "paths": {
@@ -26,7 +27,14 @@
   },
   "agents": {
     "max_features_in_progress": 1,
-    "protected_paths": [".harness/**"]
+    "protected_paths": [".harness/**"],
+    "roles": {
+      "leader": {"tier": "reasoning"},
+      "spec_author": {"tier": "reasoning"},
+      "test_generator": {"tier": "coding"},
+      "implementer": {"tier": "coding"},
+      "reviewer": {"tier": "reasoning"}
+    }
   },
   "sdd": {
     "default": false,

@@ -77,6 +77,9 @@
           "sdd": {
             "type": "boolean"
           },
+          "effort": {
+            "enum": ["quick", "standard", "complex"]
+          },
           "status": {
             "enum": ["pending", "spec_ready", "in_progress", "done", "blocked"]
           },

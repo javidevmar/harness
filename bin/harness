@@ -3,10 +3,21 @@
 
 Usage:
     harness init [TARGET] [--name NAME] [--description TEXT]
-                 [--mode link|vendor] [--with data-model,data-sources]
-                 [--force]
+                 [--mode link|vendor] [--runners t3-code,opencode,generic]
+                 [--with data-model,data-sources] [--force]
     harness sync [TARGET]
     harness doctor [TARGET] [--run-checks] [--strict]
+    harness test-lock create <feature> --files F [F ...] [--deleted D ...]
+                            [--target DIR]
+    harness test-lock verify <feature> [--target DIR]
+    harness git prepare <feature> [--initiative NAME] [--remote R] [--base B]
+                       [--target DIR] --approved [--json]
+    harness git commit --message MSG (--files F [F ...] | --all-tracked)
+                      [--target DIR] --approved [--json]
+    harness git push --remote R [--stack] [--target DIR] --approved [--json]
+    harness git pr --title T --body-file F [--base B] [--remote R] [--stack]
+                   [--target DIR] --approved [--json]
+    harness git sync-stack --remote R [--target DIR] --approved [--json]
 """
 
 from __future__ import annotations
@@ -14,6 +25,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from harness_lib.cli import main
