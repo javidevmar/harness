@@ -16,6 +16,7 @@ docs remain authoritative.
 | [`epic-workflow`](epic-workflow/SKILL.md) | Epics, branches or stacked PRs. |
 | [`session-close`](session-close/SKILL.md) | Closing a reviewed feature or session. |
 | [`review-checklist`](review-checklist/SKILL.md) | Final-state review criteria and verdict format; extends to `.agents/checkpoints-project.md`. |
+| [`harness-sync`](harness-sync/SKILL.md) | Guided, zero-assumption harness sync and reconciliation using native user questions. |
 | [`gh-stack`](gh-stack/SKILL.md) | Non-interactive `gh stack` (vendored, MIT). |
 
 `gh-stack` is re-vendored from the tag recorded in its frontmatter
@@ -29,3 +30,6 @@ docs remain authoritative.
 
 Project-specific skills may also live in `.agents/skills/`; `harness sync`
 restores only the inherited files, and a project skill never forks one of them.
+User-global skills (such as `global-skills/harness-init/`) live outside
+`.agents/skills/` and are symlinked once on the user's machine — never installed
+into targets.

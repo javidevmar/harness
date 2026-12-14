@@ -38,15 +38,24 @@ Run the behavioral self-test directly:
 python3 bin/selftest.py
 ```
 
+## Install the CLI on your machine
+
+Install `harness` once at machine level (never vendored into target repos):
+
+```bash
+mkdir -p ~/.local/bin
+ln -sf /path/to/harness/bin/harness ~/.local/bin/harness
+harness --version
+```
+
 ## Install into a target repository
 
 From the target repository:
 
 ```bash
-/path/to/harness/bin/harness init . --name my-project
+harness init . --name my-project
 # or non-interactive / self-contained:
-/path/to/harness/bin/harness init . --name my-project --mode vendor \
-  --runners t3-code,opencode
+harness init . --name my-project --mode vendor --runners t3-code,opencode
 ```
 
 `harness init` always asks for runners in a TTY; non-interactive use requires
@@ -65,7 +74,9 @@ project-owned files. `doctor` runs the validator.
 
 ## Daily CLI
 
-In a target, use `.harness/bin/harness`; in this repo, `bin/harness`.
+Use the machine-installed `harness` binary on `PATH` (or `bin/harness` inside
+the harness source repo). Target repos never vendor the CLI; `.harness/` holds
+only the standalone `validate.py` and schemas.
 
 ```bash
 harness test-lock create <name> --files <test-paths...> [--deleted <paths...>]

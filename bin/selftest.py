@@ -16,7 +16,9 @@ Usage:
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -31,6 +33,10 @@ VALIDATE = ROOT / "bin" / "validate.py"
 PYTHON = sys.executable
 
 sys.path.insert(0, str(ROOT / "bin"))
+from harness_lib.constants import (  # noqa: E402
+    EXCLUDED_SOURCE_PATHS,
+    is_excluded_source_path,
+)
 from validate import referenced_requirements  # noqa: E402
 
 AGENTS = {
@@ -212,8 +218,8 @@ def install_target(
     return target
 
 
-def sync(target: Path) -> None:
-    must_run([PYTHON, HARNESS, "sync", target])
+def sync(target: Path) -> subprocess.CompletedProcess[str]:
+    return must_run([PYTHON, HARNESS, "sync", target])
 
 
 def validate(target: Path, *flags: str) -> list[Any]:
@@ -321,6 +327,7 @@ def check_t3_code_vendor(base: Path) -> None:
         ".agents/skills/tdd-handoff/SKILL.md",
         ".agents/skills/epic-workflow/SKILL.md",
         ".agents/skills/session-close/SKILL.md",
+        ".agents/skills/harness-sync/SKILL.md",
         ".agents/skills/gh-stack/SKILL.md",
         ".agents/skills/gh-stack/LICENSE",
         ".agents/skills/gh-stack/references/commands.md",
@@ -347,12 +354,10 @@ def check_t3_code_vendor(base: Path) -> None:
     )
     assert_not_opencode(target)
 
-    for relative in ("bin/harness", "bin/validate.py", "VENDOR"):
+    for relative in ("bin/validate.py", "VENDOR"):
         assert_file(target, f".harness/{relative}")
-    for source in sorted((ROOT / "bin/harness_lib").glob("*.py")):
-        installed = target / ".harness/bin/harness_lib" / source.name
-        assert installed.is_file(), f"missing vendored module: {source.name}"
-        assert installed.read_bytes() == source.read_bytes()
+    assert_absent(target, ".harness/bin/harness")
+    assert_absent(target, ".harness/bin/harness_lib")
     for source in sorted((ROOT / "schema").glob("*.json")):
         installed = target / ".harness/schema" / source.name
         assert installed.is_file(), f"missing vendored schema: {source.name}"
@@ -361,15 +366,21 @@ def check_t3_code_vendor(base: Path) -> None:
     assert marker["mode"] == "vendor"
     assert marker["runners"] == ["t3-code"]
     assert ".harness/bin/validate.py" in marker["shared"]
+    assert ".harness/bin/harness" not in marker["shared"]
 
     must_run(installed_validate(target))
     must_run(init_sh(target, "--strict"))
 
-    # A vendored CLI clearly reports that sync must run from the harness source.
-    vendored_sync = must_fail(
-        [PYTHON, target / ".harness/bin/harness", "sync", target]
-    )
-    expect(vendored_sync, "harness source repository")
+    # Sync removes any legacy vendored CLI copies; CLI stays at machine level.
+    stale_cli = target / ".harness/bin/harness"
+    stale_cli.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+    stale_lib = target / ".harness/bin/harness_lib"
+    stale_lib.mkdir()
+    (stale_lib / "legacy.py").write_text("x = 1\n", encoding="utf-8")
+    sync(target)
+    assert_absent(target, ".harness/bin/harness")
+    assert_absent(target, ".harness/bin/harness_lib")
+    must_run(installed_validate(target))
 
     # No configured checks fails the gate with and without --strict.
     set_checks(target, [])
@@ -534,6 +545,161 @@ def check_combined(base: Path) -> None:
     must_run(init_sh(target, "--strict"))
 
 
+def check_docs_excluded(base: Path) -> None:
+    assert (ROOT / "docs").is_dir(), "harness source docs/ directory is missing"
+    assert (ROOT / "global-skills" / "harness-init" / "SKILL.md").is_file(), (
+        "global-skills/harness-init/SKILL.md is missing"
+    )
+    assert "docs" in EXCLUDED_SOURCE_PATHS
+    assert "global-skills" in EXCLUDED_SOURCE_PATHS
+    assert is_excluded_source_path("docs")
+    assert is_excluded_source_path("docs/README.md")
+    assert is_excluded_source_path("docs/scripts/cli.md")
+    assert is_excluded_source_path("global-skills")
+    assert is_excluded_source_path("global-skills/harness-init/SKILL.md")
+    assert is_excluded_source_path("bin/harness")
+    assert is_excluded_source_path("bin/harness_lib/cli.py")
+    assert is_excluded_source_path("bin/selftest.py")
+    assert not is_excluded_source_path("bin/validate.py")
+    assert not is_excluded_source_path(".agents/specs.md")
+
+    for mode in ("vendor", "link"):
+        target = install_target(
+            base, f"docs-excluded-{mode}", "t3-code,opencode", mode
+        )
+        for _phase in ("init", "sync"):
+            assert_absent(target, "docs")
+            assert_absent(target, "global-skills")
+            assert_absent(target, ".agents/skills/harness-init")
+            assert_file(target, ".agents/skills/harness-sync/SKILL.md")
+            if mode == "vendor":
+                assert_absent(target, ".harness/docs")
+                assert_absent(target, ".harness/global-skills")
+                marker = read_json(target / ".harness/VENDOR")
+                excluded_keys = [
+                    key
+                    for key in marker["shared"]
+                    if key == "docs"
+                    or key.startswith("docs/")
+                    or key == ".harness/docs"
+                    or key.startswith(".harness/docs/")
+                    or key == "global-skills"
+                    or key.startswith("global-skills/")
+                    or key == ".harness/global-skills"
+                    or key.startswith(".harness/global-skills/")
+                    or "harness-init" in key
+                ]
+                assert not excluded_keys, (
+                    f"VENDOR shared must exclude docs/ and global-skills/: {excluded_keys}"
+                )
+            if _phase == "init":
+                sync(target)
+
+
+def check_obsolete_cleanup(base: Path) -> None:
+    # 1. Vendor mode: manifest-diff cleanup removes unmodified obsolete files,
+    #    preserves locally edited obsolete files, ignores path escapes, and
+    #    never touches project-owned local skills.
+    target = install_target(
+        base, "cleanup-vendor", "t3-code,opencode", "vendor"
+    )
+    local_skill = target / ".agents/skills/my-project-skill/SKILL.md"
+    local_skill.parent.mkdir(parents=True, exist_ok=True)
+    local_skill.write_text("# Project local skill\n", encoding="utf-8")
+
+    # Simulate an unmodified obsolete inherited skill and a modified one.
+    old_clean = target / ".agents/skills/deprecated-skill/SKILL.md"
+    old_clean.parent.mkdir(parents=True, exist_ok=True)
+    old_clean_bytes = b"# Old skill\n"
+    old_clean.write_bytes(old_clean_bytes)
+
+    old_dirty = target / ".agents/skills/edited-old-skill/SKILL.md"
+    old_dirty.parent.mkdir(parents=True, exist_ok=True)
+    old_dirty.write_text("# Edited locally\n", encoding="utf-8")
+
+    marker_path = target / ".harness/VENDOR"
+    marker = read_json(marker_path)
+    marker["shared"][".agents/skills/deprecated-skill/SKILL.md"] = hashlib.sha256(
+        old_clean_bytes
+    ).hexdigest()
+    marker["shared"][".agents/skills/edited-old-skill/SKILL.md"] = hashlib.sha256(
+        b"# Original unedited content\n"
+    ).hexdigest()
+    marker["shared"]["../outside.txt"] = "0" * 64
+    write_json(marker_path, marker)
+
+    # Also remove "opencode" from runners to test runner-removal cleanup.
+    config = read_json(target / "harness.config.json")
+    config["runners"] = ["t3-code"]
+    write_json(target / "harness.config.json", config)
+
+    result = sync(target)
+    expect(result, "[clean]  .agents/skills/deprecated-skill/SKILL.md")
+    expect(result, "[clean]  .opencode/agents/leader.md")
+    expect(
+        result,
+        "obsolete inherited file has local changes, keeping: "
+        ".agents/skills/edited-old-skill/SKILL.md",
+    )
+    expect(result, "ignoring invalid manifest path during cleanup: ../outside.txt")
+
+    assert_absent(target, ".agents/skills/deprecated-skill")
+    assert_absent(target, ".opencode/agents/leader.md")
+    assert_absent(target, ".opencode/agents")
+    assert_absent(target, ".opencode/commands")
+    assert_file(target, ".agents/skills/edited-old-skill/SKILL.md")
+    assert_file(target, ".agents/skills/my-project-skill/SKILL.md")
+    assert_file(target, "opencode.json")  # project-owned, never deleted
+    updated_marker = read_json(marker_path)
+    assert ".agents/skills/deprecated-skill/SKILL.md" not in updated_marker["shared"]
+    assert ".opencode/agents/leader.md" not in updated_marker["shared"]
+    must_run(init_sh(target, "--strict"))
+
+    # 2. Link mode: removing a runner unlinks stale symlinks pointing into ROOT.
+    link_target = install_target(
+        base, "cleanup-link", "t3-code,opencode", "link"
+    )
+    assert (link_target / ".opencode/agents/leader.md").is_symlink()
+    link_config = read_json(link_target / "harness.config.json")
+    link_config["runners"] = ["t3-code"]
+    write_json(link_target / "harness.config.json", link_config)
+    link_sync = sync(link_target)
+    expect(link_sync, "[clean]  .opencode/agents/leader.md (runner removed)")
+    assert_absent(link_target, ".opencode/agents/leader.md")
+    assert_absent(link_target, ".opencode/agents")
+    assert_absent(link_target, ".opencode/commands")
+    assert_file(link_target, "opencode.json")
+    must_run(init_sh(link_target, "--strict"))
+
+
+def check_vendor_sync_git_state(base: Path) -> None:
+    target = install_target(base, "vendor-git-state", "t3-code", "vendor")
+    git(target, "init", "-b", "main")
+    git(target, "config", "user.name", "Harness Test")
+    git(target, "config", "user.email", "test@example.invalid")
+    git(target, "add", "-A")
+    git(target, "commit", "-m", "chore: baseline")
+
+    clean_main = sync(target)
+    expect(clean_main, "syncing vendor harness on protected branch 'main'")
+    assert "uncommitted changes" not in output(clean_main), output(clean_main)
+
+    untracked = target / "untracked.txt"
+    untracked.write_text("dirty\n", encoding="utf-8")
+    dirty = sync(target)
+    expect(dirty, "target working tree has uncommitted changes")
+    untracked.unlink()
+
+    git(target, "checkout", "-b", "chore/sync_harness")
+    clean_branch = sync(target)
+    assert "syncing vendor harness on protected branch" not in output(
+        clean_branch
+    ), output(clean_branch)
+    assert "uncommitted changes" not in output(clean_branch), output(
+        clean_branch
+    )
+
+
 # --------------------------------------------------------------------------
 # 4. Test-lock lifecycle
 # --------------------------------------------------------------------------
@@ -552,7 +718,7 @@ def check_test_lock(base: Path) -> None:
     set_features(
         target, [feature(name="demo_feature", sdd=True, status="in_progress")]
     )
-    harness = [PYTHON, target / ".harness/bin/harness"]
+    harness = [PYTHON, HARNESS]
     lock = target / "progress/tests_demo_feature.lock.json"
 
     created = must_run(
@@ -1058,6 +1224,93 @@ def check_git_cli(base: Path) -> None:
     )
     expect(existing_create, "branch feature/from_dirty already exists")
 
+    (work / "another.txt").unlink()
+    must_fail(
+        [
+            *command,
+            "prepare",
+            "sync_harness",
+            "--prefix",
+            "bad",
+            "--target",
+            work,
+            "--approved",
+        ]
+    )
+    chore_prepared = must_run(
+        [
+            *command,
+            "prepare",
+            "sync_harness",
+            "--prefix",
+            "chore",
+            "--target",
+            work,
+            "--approved",
+            "--json",
+        ]
+    )
+    chore_payload = json.loads(chore_prepared.stdout)
+    assert chore_payload["status"] == "OK", chore_payload
+    assert chore_payload["branch"] == "chore/sync_harness", chore_payload
+    assert git(work, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == (
+        "chore/sync_harness"
+    )
+
+    # Merged-PR push guard: refuse pushing to a branch whose PR is already MERGED
+    # unless an OPEN PR exists for that branch.
+    fake_bin = base / "fake-gh-bin"
+    fake_bin.mkdir()
+    fake_gh = fake_bin / "gh"
+    fake_gh.write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, sys\n"
+        "print(os.environ.get('FAKE_GH_JSON', '[]'))\n",
+        encoding="utf-8",
+    )
+    fake_gh.chmod(0o755)
+    base_env = {**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}"}
+
+    merged_push = subprocess.run(
+        [
+            str(PYTHON),
+            str(HARNESS),
+            "git",
+            "push",
+            "--remote",
+            "origin",
+            "--target",
+            str(work),
+            "--approved",
+        ],
+        capture_output=True,
+        text=True,
+        env={**base_env, "FAKE_GH_JSON": '[{"number": 7, "state": "MERGED"}]'},
+    )
+    assert merged_push.returncode != 0, merged_push.stdout + merged_push.stderr
+    expect(merged_push, "already has a merged PR (#7)")
+
+    open_push = subprocess.run(
+        [
+            str(PYTHON),
+            str(HARNESS),
+            "git",
+            "push",
+            "--remote",
+            "origin",
+            "--target",
+            str(work),
+            "--approved",
+        ],
+        capture_output=True,
+        text=True,
+        env={
+            **base_env,
+            "FAKE_GH_JSON": '[{"number": 7, "state": "MERGED"}, {"number": 8, "state": "OPEN"}]',
+        },
+    )
+    assert open_push.returncode == 0, open_push.stdout + open_push.stderr
+
 
 # --------------------------------------------------------------------------
 # Entry point
@@ -1075,6 +1328,9 @@ def main() -> int:
         ("opencode vendor and link installs", check_opencode),
         ("generic install", check_generic),
         ("combined runner install", check_combined),
+        ("docs excluded from targets", check_docs_excluded),
+        ("obsolete file cleanup on sync", check_obsolete_cleanup),
+        ("vendor sync git-state warnings", check_vendor_sync_git_state),
         ("test-lock lifecycle", check_test_lock),
         ("SDD invariants", check_sdd_invariants),
         ("effort lanes", check_efforts),
@@ -1091,9 +1347,10 @@ def main() -> int:
 
     print(
         "selftest: OK (schema + runner selection + t3-code/antigravity/opencode/"
-        "generic/combined installs + sync + recovery + strict gate + test-lock "
-        "lifecycle + SDD invariants + effort lanes + parallel progress + "
-        "protected paths + deterministic git CLI)"
+        "generic/combined installs + docs exclusion + sync + vendor sync "
+        "git-state warnings + recovery + strict gate + test-lock lifecycle + "
+        "SDD invariants + effort lanes + parallel progress + protected paths + "
+        "deterministic git CLI)"
     )
     return 0
 

@@ -51,9 +51,9 @@ other progress files. Never interview the user or launch another agent.
 5. For SDD write `specs/<NNN>_<name>/tests.md` with one
    `| Requirement | Task | Test(s) |` row per requirement and task.
 6. Lock the tests:
-   `.harness/bin/harness test-lock create <name> --files <test-paths...> [--deleted <paths...>]`
-   (`bin/harness` in the source repo). Never edit the lock by hand; recreate it
-   after corrections.
+   `harness test-lock create <name> --files <test-paths...> [--deleted <paths...>]`
+   (machine-level `harness` on `PATH`; `bin/harness` in the source repo). Never
+   edit the lock by hand; recreate it after corrections.
 7. Return control to the leader with exactly one marker.
 
 ## Escalations

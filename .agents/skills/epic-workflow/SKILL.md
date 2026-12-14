@@ -5,8 +5,8 @@ description: "Sequential initiative epic ordering, safe branch preparation, stac
 
 # Epic workflow and deterministic git
 
-Run CLI commands from the repository root using `.harness/bin/harness` in target
-repos or `bin/harness` in the harness source repo.
+Run `harness` CLI commands from the repository root (`harness` is installed at
+machine level on `PATH`, or `bin/harness` inside the harness source repo).
 
 ## Why git mutations are deterministic
 

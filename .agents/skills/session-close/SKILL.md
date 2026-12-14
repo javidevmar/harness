@@ -5,8 +5,8 @@ description: "Close a reviewed feature or end a work session cleanly by verifyin
 
 # Session close
 
-Run CLI commands from the repository root using `.harness/bin/harness` in target
-repos or `bin/harness` in the harness source repo.
+Run `harness` CLI commands from the repository root (`harness` is installed at
+machine level on `PATH`, or `bin/harness` inside the harness source repo).
 
 ## Preconditions
 
@@ -33,8 +33,11 @@ Before modifying `feature_list.json` or `progress/`, verify:
    `progress/review_<name>.md`, `progress/tests_<name>.lock.json` and
    `progress/active/<name>.md` (if present). The spec folder and history entry
    are the durable record; `validate.py` rejects leftovers on `done` features.
-5. **Reset live state**: in single-feature mode, reset `progress/current.md` to
-   its clean template and next-step line.
+5. **Reset live state & verify clean worktrees**: in single-feature mode, reset
+   `progress/current.md` to its clean template and next-step line. Check
+   `git worktree list` (read-only) and clean up any finished isolated worktree
+   (under `~/.agents/worktrees/<repo>/` or host-managed workspaces) spawned
+   during the run so no stale worktree remains in the repository.
 6. **Atomic commit (only with explicit commit approval)**:
    ```bash
    harness git commit [--create-branch feature/<name>] --message "<conventional>" --files <paths...> --approved

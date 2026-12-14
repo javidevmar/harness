@@ -45,6 +45,25 @@ which runner integrations to install.
 
 ## Quick start
 
+### 0. Install the CLI and global `harness-init` skill on your machine (once)
+
+Target repositories never vendor the `harness` CLI or global skills; install
+them once on your machine:
+
+```bash
+mkdir -p ~/.local/bin ~/.agents/skills
+ln -sf /path/to/harness/bin/harness ~/.local/bin/harness
+ln -sfn /path/to/harness/global-skills/harness-init ~/.agents/skills/harness-init
+# Optional for OpenCode global discovery:
+mkdir -p ~/.config/opencode/skills
+ln -sfn ~/.agents/skills/harness-init ~/.config/opencode/skills/harness-init
+harness --version
+```
+
+The user-global `harness-init` skill guides agents through zero-assumption
+repository onboarding using native user questions; targets automatically receive
+the companion project-level `harness-sync` skill for guided updates.
+
 ### 1. Choose runners
 
 `harness init` always asks for runners in a TTY and requires `--runners` in
@@ -88,9 +107,28 @@ cd /path/to/target
 ./init.sh
 ```
 
-The project owns its copy. `.harness/` contains the CLI, validator and schemas,
-plus `.harness/VENDOR` with the SHA-256 of every inherited file. Update with
-`harness sync .` from the harness repo, or re-run the installer with `--force`.
+The project owns its copy. `.harness/` contains only the standalone
+`validate.py`, JSON schemas and `.harness/VENDOR` with the SHA-256 of every
+inherited file (never the `harness` CLI, which stays installed at machine
+level). Update with `harness sync .`, or re-run the installer with `--force`.
+
+### Updating a vendored target (dedicated branch)
+
+Recommended vendor upgrade flow:
+
+1. Update the default branch in the target repository.
+2. Create a dedicated branch:
+   ```bash
+   harness git prepare sync_harness --prefix chore --approved
+   ```
+3. Run `harness sync .`; it prints non-blocking `[warn]` lines when the target
+   is on a protected branch or has uncommitted changes, then refreshes shared
+   assets.
+4. Reconcile any warnings and project files.
+5. Run `./init.sh --strict`.
+6. Open a PR and merge it into the default branch.
+
+Link mode only needs a branch/PR when tracked files or symlinks change.
 
 ### This repository
 
@@ -119,7 +157,7 @@ workflow to targets instead of using it here. Run:
                                 ▼
                        target repository
      AGENTS.md · harness.config.json · feature_list.json · specs/
-     progress/ · .agents/ (docs + skills) · .harness/ (CLI + validator)
+     progress/ · .agents/ (docs + skills) · .harness/ (validate.py + schema)
                                 │
                                 ▼
                   ./init.sh + harness git ... --approved
@@ -149,11 +187,11 @@ target-repo/
 │       ├── epic-workflow/    # sequential epics and PRs (shared)
 │       ├── session-close/    # closing protocol (shared)
 │       ├── review-checklist/ # final-state review criteria (shared)
+│       ├── harness-sync/     # guided, zero-assumption sync skill (shared)
 │       ├── gh-stack/         # official GitHub gh-stack skill (shared)
 │       └── harness-orchestrator/   # t3-code / antigravity only
 ├── .harness/                 # symlink (link) or local copy (vendor)
-│   ├── bin/harness           # installer, test-lock, git
-│   ├── bin/validate.py
+│   ├── bin/validate.py       # standalone validator (CLI lives on machine PATH)
 │   └── schema/
 ├── .opencode/                # only with the opencode runner
 │   ├── agents/               # five lean roles, no github-handler
@@ -209,9 +247,9 @@ Tests are generated per coherent slice, not cold-started for every micro-task.
 After the generator writes tests and records meaningful RED:
 
 ```bash
-.harness/bin/harness test-lock create <name> --files tests/test_login.py \
+harness test-lock create <name> --files tests/test_login.py \
   --deleted tests/test_legacy.py
-.harness/bin/harness test-lock verify <name>
+harness test-lock verify <name>
 ```
 
 `--files` lists every created or modified test asset; `--deleted` records
@@ -228,20 +266,21 @@ Read-only exploration and multi-angle review may always run in parallel.
 Independent features (different or no `initiative`) may run in parallel only
 when `agents.max_features_in_progress > 1`, each in its own isolated worktree and
 recording `progress/active/<name>.md`. Features of one epic stay strictly
-sequential.
+sequential. All project worktrees live under `~/.agents/worktrees/<repo>/<name>`
+(never in sibling folders) and must be cleaned up immediately once each run ends.
 
 ## Git and GitHub operations
 
 All mutations go through the deterministic CLI, never direct `git`/`gh` calls:
 
 ```bash
-.harness/bin/harness git prepare <name> --remote origin --approved
-.harness/bin/harness git commit --message "feat: add login" \
+harness git prepare <name> --remote origin --approved
+harness git commit --message "feat: add login" \
   --files src/login.py tests/test_login.py --approved
-.harness/bin/harness git push --remote origin --approved
-.harness/bin/harness git pr --title "feat: add login" \
+harness git push --remote origin --approved
+harness git pr --title "feat: add login" \
   --body-file .git/PR_BODY.md --remote origin --approved
-.harness/bin/harness git sync-stack --remote origin --approved
+harness git sync-stack --remote origin --approved
 ```
 
 - `--approved` is the human gate. Pass it only after explicit user permission
@@ -520,10 +559,17 @@ v2.0 is a breaking upgrade of the runtime layer; project content is preserved.
 │   ├── harness_lib/          # install, sync, test-lock, git modules
 │   ├── validate.py           # harness + lock + slice + checks
 │   └── selftest.py           # behavioral self-check
+├── docs/                     # source-only CLI docs (always excluded from targets)
+│   ├── README.md             # end-to-end CLI guide and architecture map
+│   └── scripts/              # per-script docs for bin/ and bin/harness_lib/
+├── global-skills/            # user-global skills (harness-init; excluded from targets)
 ├── schema/                   # JSON schemas
 ├── specs/_template/          # spec template copied into targets
 └── templates/                # project-owned files rendered for targets
 ```
+
+For the full CLI lifecycle walkthrough and per-script reference, see
+[`docs/README.md`](docs/README.md).
 
 ## Design principles
 

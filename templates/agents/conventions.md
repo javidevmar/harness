@@ -56,7 +56,7 @@ harness defaults.
   [tdd-handoff](skills/tdd-handoff/SKILL.md). The leader's closing cleanup
   deletes the transient set at `done`.
 - The generator locks the handoff with
-  `.harness/bin/harness test-lock create <name> --files <paths...>
+  `harness test-lock create <name> --files <paths...>
   [--deleted <paths...>]`; `./init.sh` re-verifies every `in_progress` lock and
   fails on drift. Never regenerate a lock to hide a test edit.
 - Tailor generator allow/implementer deny frontmatter for custom test paths.
@@ -88,7 +88,7 @@ harness defaults.
 
 ## Git
 
-- Only `.harness/bin/harness git <prepare|commit|push|pr|sync-stack> ...
+- Only `harness git <prepare|commit|push|pr|sync-stack> ...
   --approved` mutates git/GitHub state. Everyone else inspects read-only; the
   leader runs the CLI only with prior explicit user permission for that exact
   operation.
@@ -102,6 +102,10 @@ harness defaults.
   `initiative` epics use ascending feature ids and one linear `gh stack`. Follow
   [epic-workflow](skills/epic-workflow/SKILL.md) before edits; stop on
   dirty/divergent/ambiguous state, never discard work.
+- Isolated worktrees: all project worktrees live under
+  `~/.agents/worktrees/<repo>/<name>` (never in sibling folders next to the
+  project), and every worktree is removed and pruned immediately after its run
+  finishes (`git worktree list` must stay free of orphans).
 
 ## Runners
 

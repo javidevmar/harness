@@ -33,7 +33,8 @@ the same change.
 | [`init.sh`](init.sh) | Executable gate; `--strict` also fails on warnings. |
 | [`harness.config.json`](harness.config.json) | Adapter: `harness_version: 2`, `runners`, checks, protected paths, role tiers. |
 | [`bin/harness`](bin/harness), [`bin/validate.py`](bin/validate.py), [`bin/selftest.py`](bin/selftest.py) | Installer/sync/doctor, `test-lock`, deterministic `git`; structure, locks, `## Slice`, `tests.md`, protected paths; behavioral self-test. |
-| [`.agents/skills/`](.agents/skills/) | `sdd-spec`, `tdd-handoff`, `epic-workflow`, `session-close`, `review-checklist`, `gh-stack`; `harness-orchestrator` with native runners. |
+| [`.agents/skills/`](.agents/skills/) | `sdd-spec`, `tdd-handoff`, `epic-workflow`, `session-close`, `review-checklist`, `harness-sync`, `gh-stack`; `harness-orchestrator` with native runners. |
+| `global-skills/` | User-global skills (e.g. `harness-init`) symlinked at machine level; never installed into targets. |
 | `.agents/checkpoints-project.md` | Project-specific review checkpoints that extend the inherited `review-checklist`; created once, never overwritten by sync. |
 
 ## 3. Before starting (mandatory)
@@ -74,7 +75,10 @@ the same change.
   merge. Branch, PR and stack sync run through `bin/harness git ... --approved`
   ([epic-workflow](.agents/skills/epic-workflow/SKILL.md); never an aggregate PR).
 - **Docs, templates and adapters stay in sync.** Update the counterpart in the
-  same change.
+  same change. Whenever any CLI script under `bin/` or `bin/harness_lib/` is
+  added, modified or removed, update the matching docs under `docs/` and
+  `docs/scripts/` in the same change (`docs/` is source-repo-only and always
+  excluded from target installations).
 - **Shared assets are not project code.** In a linked target, do not edit
   `.harness/`; change the harness repo and run `harness sync`. Project facts
   belong in `.agents/` and `harness.config.json`.
@@ -120,7 +124,7 @@ leaves review to the user.
    `progress/tests_<name>.lock.json` and `progress/active/<name>.md`.
 4. Commit atomically through `bin/harness git commit ... --approved` — **only
    with explicit user approval**.
-5. No temporary files, debug prints, locks or context-free TODOs.
+5. No temporary files, debug prints, locks, orphaned worktrees or context-free TODOs.
 
 ## 7. If you are blocked
 
@@ -139,8 +143,10 @@ leaves review to the user.
 | Epics and PRs | [epic-workflow](.agents/skills/epic-workflow/SKILL.md) | Before preparing branches or opening PRs |
 | Session close | [session-close](.agents/skills/session-close/SKILL.md) | Before closing a session or feature |
 | Final-state review | [review-checklist](.agents/skills/review-checklist/SKILL.md) | Before a verdict, closing or committing |
+| Guided target sync | [harness-sync](.agents/skills/harness-sync/SKILL.md) | Before syncing or reconciling a target harness install |
 | Project review additions | `.agents/checkpoints-project.md` | When the base checklist lacks a project rule |
 | Architecture, conventions, style, environment | [`.agents/`](.agents/) | Before code, naming, dependencies or diagnostics |
+| CLI flow & per-script docs | [`docs/README.md`](docs/README.md) | Before editing `bin/` or `bin/harness_lib/`, or running CLI commands |
 | Status and target install | [`.agents/status.md`](.agents/status.md), [`README.md`](README.md) | At session start; before installer changes |
 
 ## 9. Runners and orchestration
@@ -156,9 +162,12 @@ leaves review to the user.
 ## 10. Maintaining the harness
 
 1. Change the source; update the affected `templates/` or `adapters/` file.
-2. Update `README.md` on layout changes; cover behavior in `bin/selftest.py`.
-3. Add a `-project.md` template and `PROJECT_DOC_TEMPLATES` entry for new docs.
-4. Run `./init.sh` (with `--check-protected-paths`), then sync linked targets.
+2. When adding, editing or removing any script in `bin/` or `bin/harness_lib/`,
+   update `docs/README.md` and the corresponding `docs/scripts/*.md` file in the
+   same change (`docs/` stays source-only and is never installed to targets).
+3. Update `README.md` on layout changes; cover behavior in `bin/selftest.py`.
+4. Add a `-project.md` template and `PROJECT_DOC_TEMPLATES` entry for new docs.
+5. Run `./init.sh` (with `--check-protected-paths`), then sync linked targets.
 
 Never break existing installs silently; document migrations in `README.md` and
 the feature's `design.md`.

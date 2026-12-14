@@ -1,0 +1,114 @@
+# `bin/harness_lib/cli.py`
+
+Source file: [`bin/harness_lib/cli.py`](../../bin/harness_lib/cli.py)
+
+## Purpose
+
+Defines the `argparse` command tree and top-level command handlers for
+`harness`: `init`, `sync`, `doctor`, `test-lock`, and the `git` subcommand
+group.
+
+## Where It Runs
+
+- **Machine-level CLI only** (loaded by `bin/harness` from the harness source
+  repository).
+- **Never vendored** into target repositories.
+
+## CLI / Entry Points & Flags
+
+`main() -> int` builds the `harness` parser (`--version` prints
+`harness <HARNESS_VERSION>`) and dispatches to the selected handler:
+
+### `harness init` (`cmd_init`)
+
+```bash
+harness init [TARGET] [--name NAME] [--description TEXT] [--mode link|vendor] \
+             [--runners RUNNERS] [--with DOCS] [--force]
+```
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `target` | `.` | Target repository directory (created if missing). |
+| `--name` | target folder name | Project name substituted into templates. |
+| `--description` | `TODO: describe this project.` | One-line project description. |
+| `--mode` | `link` | `link` (symlinks + `.harness` link) or `vendor` (local copies). |
+| `--runners` | *(prompt on TTY; required otherwise)* | Repeatable or comma-separated list from `t3-code`, `antigravity`, `opencode`, `generic`. |
+| `--with` | `[]` | Optional project docs to copy: `data-model`, `data-sources`. |
+| `--force` | `false` | Overwrite existing project-owned and shared files (never overwrites `-project.md` siblings). |
+
+If `target` resolves to the harness source repo (`ROOT`), prints a self-hosted
+message and exits `0` without changing anything.
+
+### `harness sync` (`cmd_sync`)
+
+```bash
+harness sync [TARGET]
+```
+
+Detects whether `target` is `link`, `vendor`, or `self`, validates `runners` in
+`harness.config.json`, and refreshes shared assets (`force_project=False,
+force_shared=True`). In vendor mode it calls `warn_vendor_sync_git_state(target,
+config)` before `warn_divergent_shared(target, runners)`, printing non-blocking
+warnings for a protected branch or uncommitted changes and for locally modified
+vendored shared files; both warnings still let `sync` proceed and exit `0`.
+
+### `harness doctor` (`cmd_doctor`)
+
+```bash
+harness doctor [TARGET] [--run-checks] [--strict]
+```
+
+Runs `bin/validate.py` (if `target == ROOT`) or `<target>/.harness/bin/validate.py`
+in a subprocess, forwarding `--run-checks` and `--strict`.
+
+### `harness test-lock` (`cmd_lock_create`, `cmd_lock_verify`)
+
+```bash
+harness test-lock create <feature> --files F [F ...] [--deleted D ...] [--target DIR]
+harness test-lock verify <feature> [--target DIR]
+```
+
+Calls `test_lock.create_lock()` or `test_lock.verify_lock()` against `--target`
+(default `.`).
+
+### `harness git`
+
+Registered by calling `git_ops.register(sub)` (see [`git_ops.md`](git_ops.md)).
+
+### Internal Helpers
+
+- `_require_source_checkout(command)` — Ensures `TEMPLATES` exists so `init`
+  and `sync` only run from a full harness source checkout.
+- `_resolve_runners(values)` / `_prompt_runners()` — Parses `--runners`, prompts
+  interactively on a TTY if omitted, or fails closed in non-interactive mode.
+- `_invalid_runners()` — Returns a `SystemExit` describing valid runner config.
+
+## Inputs, Outputs & Exit Codes / Failure Modes
+
+- **Exit codes**:
+  - `0` on success.
+  - `1` (or `SystemExit` message, exit `1`) on invalid flags, missing
+    `--runners` in non-interactive mode, non-directory target, non-harness
+    target on `sync`, invalid `runners` in `harness.config.json`, missing
+    validator on `doctor`, or test-lock errors.
+  - For `doctor`, returns the exact exit code of `validate.py`.
+- **Output conventions**:
+  - `test-lock create`: prints `OK: <path>` or `KO: <reason>`.
+  - `test-lock verify`: prints `OK: test lock is valid` or `[FAIL] <problem>`
+    lines followed by `KO: <N> test lock discrepancy(ies)`.
+  - `git` subcommands: handled by `git_ops._emit()` (`OK` / `KO: <reason>` or
+    JSON).
+
+## Dependencies / Relationships
+
+- **Called by**: `bin/harness`.
+- **Calls**: `constants.py`, `install.py`, `test_lock.py`, `git_ops.py`, and
+  `validate.py` (via `subprocess.run` in `cmd_doctor`).
+
+## Related Docs
+
+- [CLI Overview & End-to-End Flow](../README.md)
+- [`bin/harness`](harness.md)
+- [`bin/harness_lib/install.py`](install.md)
+- [`bin/harness_lib/test_lock.py`](test_lock.md)
+- [`bin/harness_lib/git_ops.py`](git_ops.md)

@@ -5,8 +5,8 @@ description: Adversarial TDD test-generation, SHA-256 lock creation, handoff-by-
 
 # TDD handoff
 
-Run CLI commands from the repository root using `.harness/bin/harness` in target
-repos or `bin/harness` in the harness source repo.
+Run `harness` CLI commands from the repository root (`harness` is installed at
+machine level on `PATH`, or `bin/harness` inside the harness source repo).
 
 ## Why ownership is split
 

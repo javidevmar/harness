@@ -29,12 +29,14 @@ Keep this document and the config in sync.
 
 ## Test lock and Git CLI
 
-```bash
-.harness/bin/harness test-lock create <name> --files <test-paths...>
-.harness/bin/harness test-lock verify <name>
+Requires the `harness` CLI installed at machine level on `PATH`:
 
-.harness/bin/harness git prepare <name> --remote origin --approved
-.harness/bin/harness git commit --message "feat: ..." --files <paths...> --approved
+```bash
+harness test-lock create <name> --files <test-paths...>
+harness test-lock verify <name>
+
+harness git prepare <name> --remote origin --approved
+harness git commit --message "feat: ..." --files <paths...> --approved
 ```
 
 Every `harness git` operation needs prior explicit user permission for that

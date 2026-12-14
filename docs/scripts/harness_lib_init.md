@@ -1,0 +1,43 @@
+# `bin/harness_lib/__init__.py`
+
+Source file: [`bin/harness_lib/__init__.py`](../../bin/harness_lib/__init__.py)
+
+## Purpose
+
+Package marker for `harness_lib`, the Python standard-library-only
+implementation package behind `bin/harness`.
+
+## Where It Runs
+
+- **Machine-level CLI only** (inside the harness source repository).
+- **Never vendored** into target repositories.
+
+## Key Exports / Modules
+
+`__init__.py` contains only the package docstring and defines no symbols. The
+package is organized into six focused modules:
+
+| Module | Responsibility | Doc |
+| --- | --- | --- |
+| `cli.py` | Argument parsing and top-level command dispatch | [`cli.md`](cli.md) |
+| `constants.py` | Version, paths, valid runners, and asset lists | [`constants.md`](constants.md) |
+| `files.py` | Template rendering, copy/symlink, and `.gitignore` helpers | [`files.md`](files.md) |
+| `install.py` | Target `init`/`sync`, mode detection, and vendor hashes | [`install.md`](install.md) |
+| `test_lock.py` | SHA-256 test-handoff lock creation and verification | [`test_lock.md`](test_lock.md) |
+| `git_ops.py` | Deterministic, approval-gated `git` and `gh` operations | [`git_ops.md`](git_ops.md) |
+
+## Inputs, Outputs & Exit Codes / Failure Modes
+
+Not directly executable; imported as a package by `bin/harness`.
+
+## Dependencies / Relationships
+
+- **Imported by**: `bin/harness` (via `from harness_lib.cli import main`).
+- **Contains**: `cli.py`, `constants.py`, `files.py`, `install.py`,
+  `test_lock.py`, `git_ops.py`.
+
+## Related Docs
+
+- [CLI Overview & End-to-End Flow](../README.md)
+- [`bin/harness`](harness.md)
+- [`bin/harness_lib/cli.py`](cli.md)

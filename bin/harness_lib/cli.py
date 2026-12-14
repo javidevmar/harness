@@ -16,6 +16,7 @@ from .install import (
     parse_with,
     read_config,
     warn_divergent_shared,
+    warn_vendor_sync_git_state,
 )
 from .test_lock import create_lock, verify_lock
 
@@ -59,8 +60,8 @@ def _resolve_runners(values: list[str]) -> list[str]:
 def _require_source_checkout(command: str) -> None:
     if not TEMPLATES.is_dir():
         raise SystemExit(
-            f"harness {command} must be run from the harness source repository "
-            "(a vendored .harness/bin/harness supports doctor, test-lock and git)."
+            f"harness {command} must be run from the machine-installed harness CLI "
+            "pointing at the harness source repository."
         )
 
 
@@ -117,6 +118,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
     name = config.get("project") or target.name
     description = config.get("description") or "TODO: describe this project."
     if mode == "vendor":
+        warn_vendor_sync_git_state(target, config)
         warn_divergent_shared(target, runners)
     install(
         target,

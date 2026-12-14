@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import shutil
+import subprocess
 from datetime import date
 from pathlib import Path
 
@@ -13,8 +16,10 @@ from .constants import (
     PROJECT_DOC_TEMPLATES,
     PROJECT_TEMPLATES,
     ROOT,
+    RUNNER_SHARED,
     TEMPLATES,
     VALID_RUNNERS,
+    is_excluded_source_path,
     runner_templates_for_runners,
     shared_pairs_for_runners,
 )
@@ -58,14 +63,12 @@ def parse_runners(values: list[str]) -> list[str]:
 
 
 def _harness_payload() -> list[str]:
-    """Source-relative files the vendored `.harness/` always carries."""
+    """Source-relative files the vendored `.harness/` carries (validator + schemas only).
+
+    The `harness` CLI lives at the machine level and is never vendored into targets.
+    """
     relatives = [
-        "bin/harness",
         "bin/validate.py",
-    ]
-    relatives += [
-        str(path.relative_to(ROOT))
-        for path in sorted((ROOT / "bin" / "harness_lib").glob("*.py"))
     ]
     relatives += [
         str(path.relative_to(ROOT)) for path in sorted((ROOT / "schema").glob("*.json"))
@@ -77,12 +80,7 @@ def shared_hashes(target: Path, runners: list[str]) -> dict[str, str]:
     """Record the inherited files so the validator can reject local edits."""
     relatives = [dst for _, dst in shared_pairs_for_runners(runners)]
     relatives += [
-        ".harness/bin/harness",
         ".harness/bin/validate.py",
-    ]
-    relatives += [
-        str(path.relative_to(target))
-        for path in sorted((target / ".harness" / "bin" / "harness_lib").glob("*.py"))
     ]
     relatives += [
         str(path.relative_to(target))
@@ -98,6 +96,112 @@ def shared_hashes(target: Path, runners: list[str]) -> dict[str, str]:
         if path.is_file():
             hashes[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
     return hashes
+
+
+def read_vendor_marker(target: Path) -> dict:
+    """Read an existing `.harness/VENDOR` manifest, or return an empty dict."""
+    marker_path = target / ".harness" / "VENDOR"
+    if not marker_path.is_file():
+        return {}
+    try:
+        data = json.loads(marker_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _prune_empty_dirs(start: Path, stop_at: set[Path]) -> None:
+    """Remove empty intermediate directories upward without removing stop_at roots."""
+    current = start
+    while current not in stop_at:
+        try:
+            if not current.is_dir() or current.is_symlink() or any(current.iterdir()):
+                break
+            current.rmdir()
+        except OSError:
+            break
+        current = current.parent
+
+
+def _resolve_within_target(target: Path, relative: str) -> Path | None:
+    """Resolve a manifest-relative path inside target, rejecting escapes."""
+    rel_path = Path(relative)
+    if not relative or rel_path.is_absolute() or ".." in rel_path.parts:
+        return None
+    target_root = target.resolve()
+    candidate = target / rel_path
+    try:
+        candidate.parent.resolve().relative_to(target_root)
+    except ValueError:
+        return None
+    if candidate.resolve() == target_root:
+        return None
+    return candidate
+
+
+def cleanup_obsolete_vendor_shared(
+    target: Path, old_shared: dict, keep_paths: set[str]
+) -> None:
+    """Delete unmodified inherited files dropped from the vendor manifest."""
+    if not isinstance(old_shared, dict):
+        return
+    stop_at = {
+        target,
+        target / ".agents",
+        target / ".agents" / "skills",
+        target / ".harness",
+    }
+    for rel_path in sorted(old_shared):
+        if rel_path in keep_paths or not isinstance(rel_path, str):
+            continue
+        expected_sha = old_shared.get(rel_path)
+        candidate = _resolve_within_target(target, rel_path)
+        if candidate is None:
+            print(f"[warn]   ignoring invalid manifest path during cleanup: {rel_path}")
+            continue
+        if not candidate.exists() and not candidate.is_symlink():
+            continue
+        if candidate.is_symlink() or not candidate.is_file():
+            print(
+                f"[warn]   obsolete inherited path is not a regular file, keeping: {rel_path}"
+            )
+            continue
+        actual_sha = hashlib.sha256(candidate.read_bytes()).hexdigest()
+        if isinstance(expected_sha, str) and actual_sha == expected_sha:
+            candidate.unlink()
+            _prune_empty_dirs(candidate.parent, stop_at)
+            print(f"[clean]  {rel_path} (removed from harness manifest)")
+        else:
+            print(
+                f"[warn]   obsolete inherited file has local changes, keeping: {rel_path}"
+            )
+
+
+def cleanup_obsolete_link_shared(target: Path, runners: list[str]) -> None:
+    """Unlink stale runner symlinks pointing into the harness source repo."""
+    active_dsts = {dst for _, dst in shared_pairs_for_runners(runners)}
+    all_runner_dsts = {
+        dst for entries in RUNNER_SHARED.values() for _, dst in entries
+    }
+    stop_at = {
+        target,
+        target / ".agents",
+        target / ".agents" / "skills",
+        target / ".harness",
+    }
+    source_root = ROOT.resolve()
+    for dst in sorted(all_runner_dsts - active_dsts):
+        candidate = target / dst
+        if not candidate.is_symlink():
+            continue
+        link_target = (candidate.parent / os.readlink(candidate)).resolve()
+        try:
+            link_target.relative_to(source_root)
+        except ValueError:
+            continue
+        candidate.unlink()
+        _prune_empty_dirs(candidate.parent, stop_at)
+        print(f"[clean]  {dst} (runner removed)")
 
 
 def write_vendor_marker(target: Path, runners: list[str]) -> None:
@@ -126,6 +230,60 @@ def prepare_vendor_harness_dir(target: Path, force: bool) -> None:
         directory.unlink()
     elif directory.exists() and not directory.is_dir():
         raise SystemExit(f"{directory} exists and is not a directory")
+
+
+def warn_vendor_sync_git_state(
+    target: Path, config: dict | None = None
+) -> None:
+    """Warn when vendor sync runs on a protected branch or dirty tree."""
+    try:
+        inside = subprocess.run(
+            ["git", "-C", str(target), "rev-parse", "--is-inside-work-tree"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return
+    if inside.returncode != 0 or inside.stdout.strip() != "true":
+        return
+
+    protected = {"main", "master", "development"}
+    git_config = (config or {}).get("git")
+    if isinstance(git_config, dict):
+        configured = git_config.get("protected_branches")
+        if isinstance(configured, list):
+            protected.update(
+                item for item in configured if isinstance(item, str) and item
+            )
+
+    branch_result = subprocess.run(
+        ["git", "-C", str(target), "rev-parse", "--abbrev-ref", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    branch = branch_result.stdout.strip()
+    if branch_result.returncode == 0 and branch in protected:
+        print(
+            f"[warn]   syncing vendor harness on protected branch '{branch}'; "
+            "recommended flow: update default branch -> create a dedicated "
+            "chore/<name> branch (e.g. 'harness git prepare sync_harness "
+            "--prefix chore --approved') -> sync -> PR & merge"
+        )
+
+    status = subprocess.run(
+        ["git", "-C", str(target), "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if status.returncode == 0 and status.stdout.strip():
+        print(
+            "[warn]   target working tree has uncommitted changes; reconcile "
+            "harness sync on a clean dedicated branch before merging into the "
+            "default branch"
+        )
 
 
 def warn_divergent_shared(target: Path, runners: list[str]) -> None:
@@ -158,6 +316,11 @@ def install_shared(
     target: Path, mode: str, runners: list[str], force_shared: bool
 ) -> None:
     pairs = shared_pairs_for_runners(runners)
+    for src_relative, dst_relative in pairs:
+        if is_excluded_source_path(src_relative) or is_excluded_source_path(dst_relative):
+            raise SystemExit(
+                f"refusing to install excluded source path: {src_relative} -> {dst_relative}"
+            )
     if mode == "link":
         ensure_harness_symlink(target)
         for src_relative, dst_relative in pairs:
@@ -165,18 +328,33 @@ def install_shared(
             if not src.exists():
                 raise SystemExit(f"missing shared file: {src}")
             make_symlink(src, target / dst_relative, force_shared)
+        cleanup_obsolete_link_shared(target, runners)
         return
 
+    old_shared = read_vendor_marker(target).get("shared", {})
     prepare_vendor_harness_dir(target, force_shared)
     for src_relative, dst_relative in pairs:
         copy_file(ROOT / src_relative, target / dst_relative, force_shared)
 
-    for src_relative in _harness_payload():
+    payload = _harness_payload()
+    for src_relative in payload:
+        if is_excluded_source_path(src_relative):
+            raise SystemExit(
+                f"refusing to vendor excluded source path: {src_relative}"
+            )
         dst_relative = f".harness/{src_relative}"
         copy_file(ROOT / src_relative, target / dst_relative, force_shared)
-    harness_bin = target / ".harness" / "bin" / "harness"
-    if harness_bin.is_file():
-        harness_bin.chmod(harness_bin.stat().st_mode | 0o111)
+    # Remove any legacy vendored CLI copies; the CLI lives at machine level only.
+    stale_cli = target / ".harness" / "bin" / "harness"
+    if stale_cli.is_file() or stale_cli.is_symlink():
+        stale_cli.unlink()
+        print("[clean]  .harness/bin/harness (CLI lives at machine level)")
+    stale_lib = target / ".harness" / "bin" / "harness_lib"
+    if stale_lib.is_dir() and not stale_lib.is_symlink():
+        shutil.rmtree(stale_lib)
+        print("[clean]  .harness/bin/harness_lib/ (CLI lives at machine level)")
+    keep_paths = {dst for _, dst in pairs} | {f".harness/{src}" for src in payload}
+    cleanup_obsolete_vendor_shared(target, old_shared, keep_paths)
     write_vendor_marker(target, runners)
 
 
