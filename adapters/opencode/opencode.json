@@ -131,6 +131,26 @@
       "action": "shell",
       "resource": "gh stack view --json*",
       "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": ".harness/bin/harness test-lock *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "bin/harness test-lock *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": ".harness/bin/harness git *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "bin/harness git *",
+      "effect": "ask"
     }
   ]
 }

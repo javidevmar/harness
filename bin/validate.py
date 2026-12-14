@@ -6,31 +6,51 @@ Usage:
 
 The validator is deliberately dependency-free (Python standard library only).
 It checks the hard structural rules of the harness; judgement rules live in
-CHECKPOINTS.md and the reviewer agent.
+`.agents/skills/review-checklist/SKILL.md` and the reviewer agent.
 """
 
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from harness_lib.test_lock import lock_path, verify_lock
 
 DEFAULT_STATUSES = {"pending", "spec_ready", "in_progress", "done", "blocked"}
 FEATURE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 SPEC_DIR_RE = re.compile(r"^\d{3}_[a-z0-9][a-z0-9_-]*$")
 SPEC_FILES = {"requirements", "design", "tasks", "tests"}
-PROJECT_DOCS = ("CHECKPOINTS.md", ".agents/specs.md")
+PROJECT_SIBLINGS = {
+    ".agents/specs.md": ".agents/specs-project.md",
+    ".agents/skills/review-checklist/SKILL.md": ".agents/checkpoints-project.md",
+}
 REQUIREMENT_RE = re.compile(r"^##\s+R(\d+)\b", re.MULTILINE)
 TASK_RE = re.compile(r"^-\s+\[[ xX]\]\s+T(\d+)\b", re.MULTILINE)
 UNCHECKED_TASK_RE = re.compile(r"^-\s+\[\s\]\s+T\d+\b", re.MULTILINE)
 REQUIREMENT_REF_RE = re.compile(r"\bR(\d+)\b")
 REQUIREMENT_RANGE_RE = re.compile(r"\bR(\d+)\s*[–-]\s*R(\d+)\b")
+SLICE_HEADING_RE = re.compile(r"^##\s+Slice\b", re.MULTILINE | re.IGNORECASE)
+SLICE_LABELS = ("entry point", "layers", "demo", "enabler")
+VALID_RUNNERS = {"t3-code", "antigravity", "opencode", "generic"}
+VALID_ROLES = {
+    "leader",
+    "spec_author",
+    "test_generator",
+    "implementer",
+    "reviewer",
+}
+VALID_TIERS = {"reasoning", "coding", "fast"}
+VALID_EFFORTS = {"quick", "standard", "complex"}
 
 
 def referenced_requirements(text: str) -> set[int]:
@@ -85,10 +105,9 @@ def queue_enabled(config: dict[str, Any]) -> bool:
     return config.get("feature_queue", True) is not False
 
 
-def project_sibling(relative: str) -> str:
-    """Return the project-owned `-project.md` sibling of an inherited doc."""
-    path = Path(relative)
-    return str(path.with_name(f"{path.stem}-project.md"))
+def project_sibling(relative: str) -> str | None:
+    """Return the project-owned sibling of an inherited doc that has one."""
+    return PROJECT_SIBLINGS.get(relative)
 
 
 def installed_target(root: Path) -> bool:
@@ -175,24 +194,20 @@ def check_required_files(root: Path, config: dict[str, Any], report: Report) -> 
 
     required = [
         "AGENTS.md",
-        "CHECKPOINTS.md",
         "harness.config.json",
         "init.sh",
-        "opencode.json",
         f"{agents}/specs.md",
         f"{agents}/architecture.md",
         f"{agents}/conventions.md",
         f"{agents}/style.md",
         f"{agents}/environment.md",
         f"{agents}/status.md",
-        ".opencode/agents/leader.md",
-        ".opencode/agents/spec-author.md",
-        ".opencode/agents/test-generator.md",
-        ".opencode/agents/implementer.md",
-        ".opencode/agents/reviewer.md",
-        ".opencode/agents/github-handler.md",
-        ".opencode/commands/next-feature.md",
-        ".opencode/commands/close-session.md",
+        ".agents/skills/README.md",
+        ".agents/skills/review-checklist/SKILL.md",
+        ".agents/skills/sdd-spec/SKILL.md",
+        ".agents/skills/tdd-handoff/SKILL.md",
+        ".agents/skills/epic-workflow/SKILL.md",
+        ".agents/skills/session-close/SKILL.md",
         ".agents/skills/gh-stack/SKILL.md",
         ".agents/skills/gh-stack/LICENSE",
         ".agents/skills/gh-stack/references/commands.md",
@@ -202,12 +217,33 @@ def check_required_files(root: Path, config: dict[str, Any], report: Report) -> 
         f"{specs}/_template/design.md",
         f"{specs}/_template/tasks.md",
     ]
+    runners = config.get("runners")
+    active = (
+        {item for item in runners if isinstance(item, str)}
+        if isinstance(runners, list)
+        else set()
+    )
+    if active & {"t3-code", "antigravity"}:
+        required.append(".agents/skills/harness-orchestrator/SKILL.md")
+    if "opencode" in active:
+        required.extend(
+            [
+                "opencode.json",
+                ".opencode/agents/leader.md",
+                ".opencode/agents/spec-author.md",
+                ".opencode/agents/test-generator.md",
+                ".opencode/agents/implementer.md",
+                ".opencode/agents/reviewer.md",
+                ".opencode/commands/next-feature.md",
+                ".opencode/commands/close-session.md",
+            ]
+        )
     if queue_enabled(config):
         required.extend(
             [feature_list, f"{progress}/current.md", f"{progress}/history.md"]
         )
     if installed_target(root):
-        required.extend(project_sibling(doc) for doc in PROJECT_DOCS)
+        required.extend(PROJECT_SIBLINGS.values())
 
     missing = 0
     for relative in required:
@@ -218,7 +254,11 @@ def check_required_files(root: Path, config: dict[str, Any], report: Report) -> 
     if missing == 0:
         report.ok(f"required files present ({len(required)})")
 
-    for relative in ("AGENTS.md", "CHECKPOINTS.md", f"{agents}/specs.md"):
+    for relative in (
+        "AGENTS.md",
+        f"{agents}/specs.md",
+        ".agents/skills/review-checklist/SKILL.md",
+    ):
         path = root / relative
         if path.is_file() and not path.read_text(encoding="utf-8").strip():
             report.fail(f"file is empty: {relative}")
@@ -289,13 +329,11 @@ def validate_shared_docs(root: Path, report: Report) -> None:
         report.ok(f"inherited docs unchanged ({len(shared)})")
         return
     for relative in sorted(modified):
-        if relative.startswith(".harness/"):
+        sibling = project_sibling(relative)
+        if relative.startswith(".harness/") or sibling is None:
             hint = "run `harness sync` to restore it"
         else:
-            hint = (
-                f"move project content to {project_sibling(relative)} "
-                "and run `harness sync`"
-            )
+            hint = f"move project content to {sibling} and run `harness sync`"
         report.fail(f"inherited harness file was modified: {relative}; {hint}")
 
 
@@ -304,6 +342,37 @@ def validate_config(
 ) -> None:
     if not isinstance(config.get("project"), str) or not config["project"].strip():
         report.fail("harness.config.json: 'project' must be a non-empty string")
+
+    version = config.get("harness_version")
+    if not isinstance(version, int) or isinstance(version, bool) or version < 2:
+        report.fail(
+            "harness.config.json: 'harness_version' must be an integer >= 2"
+        )
+
+    runners = config.get("runners")
+    if not isinstance(runners, list) or not runners:
+        report.fail(
+            'harness.config.json: "runners" must be a non-empty array'
+        )
+    else:
+        invalid = [
+            item
+            for item in runners
+            if not isinstance(item, str) or item not in VALID_RUNNERS
+        ]
+        if invalid:
+            report.fail(
+                "harness.config.json: invalid runner(s) "
+                f"{invalid}; choose from: {', '.join(sorted(VALID_RUNNERS))}"
+            )
+        elif len(set(runners)) != len(runners):
+            report.fail(
+                'harness.config.json: "runners" must not contain duplicates'
+            )
+        else:
+            report.ok(
+                f"harness.config.json: runners {', '.join(runners)}"
+            )
 
     checks = config.get("checks")
     if not isinstance(checks, list):
@@ -335,11 +404,46 @@ def validate_config(
         report.fail("harness.config.json: 'agents' must be an object")
     elif isinstance(agents, dict):
         max_in_progress = agents.get("max_features_in_progress", 1)
-        if not isinstance(max_in_progress, int) or max_in_progress < 1:
+        if (
+            not isinstance(max_in_progress, int)
+            or isinstance(max_in_progress, bool)
+            or max_in_progress < 1
+        ):
             report.fail(
                 "harness.config.json: agents.max_features_in_progress "
                 "must be a positive integer"
             )
+        roles = agents.get("roles")
+        if roles is not None:
+            if not isinstance(roles, dict):
+                report.fail("harness.config.json: agents.roles must be an object")
+            else:
+                for role, settings in roles.items():
+                    if role not in VALID_ROLES:
+                        report.fail(
+                            f"harness.config.json: agents.roles has unknown "
+                            f"role '{role}'"
+                        )
+                        continue
+                    if not isinstance(settings, dict):
+                        report.fail(
+                            f"harness.config.json: agents.roles.{role} "
+                            "must be an object"
+                        )
+                        continue
+                    tier = settings.get("tier")
+                    if tier is not None and tier not in VALID_TIERS:
+                        report.fail(
+                            f"harness.config.json: agents.roles.{role}.tier "
+                            "must be reasoning, coding or fast"
+                        )
+                    for key in ("model", "provider"):
+                        value = settings.get(key)
+                        if value is not None and not isinstance(value, str):
+                            report.fail(
+                                f"harness.config.json: agents.roles.{role}.{key} "
+                                "must be a string"
+                            )
 
     sdd = config.get("sdd")
     if sdd is not None and not isinstance(sdd, dict):
@@ -483,15 +587,39 @@ def validate_feature_list(
             report.fail(f"{label}: 'sdd' must be a boolean")
             sdd_flag = sdd_default
 
+        effort = feature.get("effort", "standard")
+        if not isinstance(effort, str) or effort not in VALID_EFFORTS:
+            report.fail(
+                f"{label}: 'effort' must be one of: quick, standard, complex"
+            )
+            effort = "standard"
+        if effort == "quick":
+            if feature.get("sdd") is True:
+                report.fail(
+                    f"{label}: effort 'quick' cannot be combined with sdd: true"
+                )
+            sdd_flag = False
+
         if status == "spec_ready" and not sdd_flag:
             report.fail(f"{label}: spec_ready requires sdd: true")
 
         acceptance = feature.get("acceptance")
         if status in {"pending", "in_progress", "done"} and not acceptance:
-            report.warn(f"{label}: no acceptance criteria")
+            if effort == "quick":
+                report.fail(
+                    f"{label}: effort 'quick' requires acceptance criteria"
+                )
+            else:
+                report.warn(f"{label}: no acceptance criteria")
 
         if status == "blocked" and not feature.get("notes"):
             report.warn(f"{label}: blocked without a 'notes' reason")
+
+        if status == "in_progress" and name_ok:
+            lock = lock_path(root, name, progress_dir)
+            if lock.is_file():
+                for problem in verify_lock(root, name):
+                    report.fail(f"{label}: test lock: {problem}")
 
         if status == "done" and name_ok:
             leftovers = [
@@ -499,6 +627,10 @@ def validate_feature_list(
                 for prefix in ("spec", "tests", "impl", "review")
                 if (progress_dir / f"{prefix}_{name}.md").is_file()
             ]
+            if (progress_dir / f"tests_{name}.lock.json").is_file():
+                leftovers.append(f"tests_{name}.lock.json")
+            if (progress_dir / "active" / f"{name}.md").is_file():
+                leftovers.append(f"active/{name}.md")
             if leftovers:
                 report.fail(
                     f"{label}: done feature still has per-feature progress "
@@ -537,6 +669,20 @@ def validate_feature_list(
             report.warn(f"{label}: requirements.md has no MUST clause")
         if not design_text.strip():
             report.fail(f"{label}: design.md is empty")
+        else:
+            if not SLICE_HEADING_RE.search(design_text):
+                report.fail(
+                    f"{label}: design.md has no '## Slice' section"
+                )
+            lowered = design_text.lower()
+            missing_labels = [
+                needle for needle in SLICE_LABELS if needle not in lowered
+            ]
+            if missing_labels:
+                report.fail(
+                    f"{label}: design.md Slice is missing: "
+                    f"{', '.join(missing_labels)}"
+                )
 
         task_ids = [int(value) for value in TASK_RE.findall(tasks_text)]
         if not task_ids:
@@ -556,6 +702,24 @@ def validate_feature_list(
                     f"{label}: requirement R{requirement_id} is not referenced "
                     "by any task"
                 )
+
+        tests_path = spec_dir / "tests.md"
+        lock_exists = (progress_dir / f"tests_{name}.lock.json").is_file()
+        tests_required = status == "done" or (
+            status == "in_progress" and lock_exists
+        )
+        if not tests_path.is_file():
+            if tests_required:
+                report.fail(f"{label}: missing {tests_path}")
+        else:
+            tests_text = tests_path.read_text(encoding="utf-8")
+            tested = referenced_requirements(tests_text)
+            for requirement_id in requirement_ids:
+                if requirement_id not in tested:
+                    report.fail(
+                        f"{label}: requirement R{requirement_id} is not "
+                        "covered by tests.md"
+                    )
 
     if in_progress > max_in_progress:
         report.fail(
@@ -578,6 +742,74 @@ def validate_progress(root: Path, config: dict[str, Any], report: Report) -> Non
         if "Feature in progress" not in text:
             report.warn("progress/current.md has no 'Feature in progress' line")
 
+    agents = config.get("agents") if isinstance(config.get("agents"), dict) else {}
+    max_in_progress = agents.get("max_features_in_progress", 1)
+    if isinstance(max_in_progress, int) and max_in_progress > 1:
+        active_dir = progress_dir / "active"
+        if active_dir.is_dir():
+            for path in sorted(active_dir.glob("*.md")):
+                if not path.read_text(encoding="utf-8").strip():
+                    report.fail(
+                        f"{progress_dir.name}/active/{path.name} is empty"
+                    )
+
+
+def matches_protected(path: str, pattern: str) -> bool:
+    if fnmatch.fnmatchcase(path, pattern):
+        return True
+    try:
+        if PurePosixPath(path).match(pattern):
+            return True
+    except ValueError:
+        pass
+    if pattern.endswith("/**"):
+        prefix = pattern[:-3]
+        if path == prefix or path.startswith(f"{prefix}/"):
+            return True
+    return False
+
+
+def check_protected_paths(
+    root: Path, config: dict[str, Any], report: Report
+) -> None:
+    agents = config.get("agents") if isinstance(config.get("agents"), dict) else {}
+    patterns = agents.get("protected_paths")
+    if not isinstance(patterns, list) or not patterns:
+        report.ok("no protected paths configured")
+        return
+    patterns = [item for item in patterns if isinstance(item, str) and item]
+    status = subprocess.run(
+        ["git", "status", "--porcelain", "-uall"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if status.returncode != 0:
+        report.warn("not a git repository; protected-path check skipped")
+        return
+    touched: list[tuple[str, str]] = []
+    for line in status.stdout.splitlines():
+        if len(line) < 4:
+            continue
+        path = line[3:]
+        if " -> " in path:
+            path = path.split(" -> ", 1)[1]
+        path = path.strip().strip('"')
+        if not path:
+            continue
+        for pattern in patterns:
+            if matches_protected(path, pattern):
+                touched.append((path, pattern))
+                break
+    if touched:
+        for path, pattern in touched:
+            report.fail(
+                f"protected path modified: {path} (matches {pattern})"
+            )
+    else:
+        report.ok(f"protected paths untouched ({len(patterns)})")
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(
@@ -593,6 +825,11 @@ def main() -> int:
         "--strict",
         action="store_true",
         help="treat warnings as failures",
+    )
+    parser.add_argument(
+        "--check-protected-paths",
+        action="store_true",
+        help="fail when the working tree modifies agents.protected_paths",
     )
     args = parser.parse_args()
 
@@ -636,8 +873,14 @@ def main() -> int:
     report.section("Config")
     validate_config(config, report, require_checks=args.run_checks)
 
-    report.section("OpenCode")
-    validate_opencode(root, report)
+    runners = config.get("runners") if isinstance(config.get("runners"), list) else []
+    if "opencode" in runners:
+        report.section("OpenCode")
+        validate_opencode(root, report)
+
+    if args.check_protected_paths:
+        report.section("Protected paths")
+        check_protected_paths(root, config, report)
 
     report.section("Feature queue")
     if queue_enabled(config):

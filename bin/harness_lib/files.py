@@ -11,7 +11,13 @@ from pathlib import Path
 from .constants import HARNESS_VERSION, ROOT
 
 
-def render(text: str, name: str, description: str, json_mode: bool) -> str:
+def render(
+    text: str,
+    name: str,
+    description: str,
+    json_mode: bool,
+    runners: list[str] | None = None,
+) -> str:
     if json_mode:
         name_value = json.dumps(name)[1:-1]
         description_value = json.dumps(description)[1:-1]
@@ -23,6 +29,7 @@ def render(text: str, name: str, description: str, json_mode: bool) -> str:
         .replace("{{PROJECT_DESCRIPTION}}", description_value)
         .replace("{{HARNESS_VERSION}}", HARNESS_VERSION)
         .replace("{{DATE}}", date.today().isoformat())
+        .replace("{{RUNNERS_JSON}}", json.dumps(runners or []))
     )
 
 
@@ -39,6 +46,7 @@ def write_project_template(
     name: str,
     description: str,
     force: bool,
+    runners: list[str] | None = None,
 ) -> None:
     if dst.exists() or dst.is_symlink():
         if not force:
@@ -50,7 +58,13 @@ def write_project_template(
     if not src.is_file():
         raise SystemExit(f"missing template: {src}")
     dst.parent.mkdir(parents=True, exist_ok=True)
-    text = render(src.read_text(encoding="utf-8"), name, description, dst.suffix == ".json")
+    text = render(
+        src.read_text(encoding="utf-8"),
+        name,
+        description,
+        dst.suffix == ".json",
+        runners,
+    )
     if dst.suffix == ".json":
         try:
             json.loads(text)
@@ -65,11 +79,14 @@ def write_project_sibling(
     dst: Path,
     name: str,
     description: str,
+    runners: list[str] | None = None,
 ) -> None:
     """Create a project-owned `-project` sibling only when it is missing."""
     if dst.exists() or dst.is_symlink():
         return
-    write_project_template(src, dst, name, description, force=False)
+    write_project_template(
+        src, dst, name, description, force=False, runners=runners
+    )
 
 
 def copy_file(src: Path, dst: Path, force: bool) -> None:

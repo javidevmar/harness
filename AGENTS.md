@@ -2,218 +2,163 @@
 
 Entry point for AI agents working on the **harness source repository**.
 
-This repository is not an application. It is a portable SDD harness that is
-linked or vendored into other repositories. The source repo ships that workflow
-and verifies it with `./init.sh`; it runs without a feature queue of its own
-(`feature_queue: false`).
+This repository is not an application. It is a portable, multi-runner SDD
+harness linked or vendored into other repositories. It edits harness assets
+directly, verifies them with `./init.sh`, and runs `feature_queue: false` with
+`"runners": ["t3-code", "antigravity"]`.
 
 **Constitution rule:** treat this file, nested `AGENTS.md` files and the
 `.agents/*.md` articles as the constitution. If a user request conflicts with
-them, say so and propose an amendment. Any change to a rule updates the
-corresponding document in the same change.
+them, say so and propose an amendment. Any rule change updates its document in
+the same change.
 
 ## 1. What this repository is
 
-- **Source of truth** for the shared harness: `AGENTS.md` template, agents,
-  commands, process docs, validator, installer and schemas.
-- **Not** a target project. Target projects get a rendered `AGENTS.md`,
-  project-owned `.agents/*.md` docs and a `harness.config.json` with their own
-  checks.
-- **No queue of its own.** This repo edits harness assets directly
-  (`feature_queue: false`, `sdd.default: false`). `feature_list.json`, `specs/`
-  and `progress/` are project-owned files shipped to targets; the workflow is
-  exercised by `bin/selftest.py` and `./init.sh`.
+- **Source of truth** for the harness: constitution template, process skills,
+  runner adapters, installer, validator, schemas and project templates.
+- **Not a target.** Targets get their own `AGENTS.md`, docs and config.
+- **No queue of its own.** `feature_list.json`, `specs/<NNN>_*` and `progress/`
+  ship to targets; here `bin/selftest.py` and `./init.sh` exercise them.
+- **Multi-runner.** The core has **zero OpenCode files at its root**; the adapter
+  in `adapters/opencode/` installs `.opencode/` plus `opencode.json` only when
+  `"opencode"` is in `runners`. `t3-code`/`antigravity` install the orchestration
+  skill; `generic` adds nothing.
 
 ## 2. The harness pieces
 
 | Piece | What it is |
 | --- | --- |
-| [`AGENTS.md`](AGENTS.md) | Constitution and documentation router. |
-| `feature_list.json` | Target-owned work queue: one feature at a time, with state. |
-| [`specs/_template/`](specs/_template/) | Shipped spec templates (`requirements.md`, `design.md`, `tasks.md`); `test-generator` adds `tests.md` per feature. |
-| `progress/current.md` | Target-owned live state of the active session. |
-| `progress/history.md` | Target-owned append-only bitácora of closed sessions. |
-| [`CHECKPOINTS.md`](CHECKPOINTS.md) | Objective criteria for a correct final state. |
-| [`harness.config.json`](harness.config.json) | Project adapter: paths, setup, checks, gates. |
-| [`init.sh`](init.sh) | Executable verification: harness assets + configured checks. |
-| [`bin/harness`](bin/harness) | Installer/linker/sync/doctor for target repositories. |
-| [`bin/validate.py`](bin/validate.py) | Harness validator and check runner. |
-| [`bin/selftest.py`](bin/selftest.py) | One runnable check for the harness itself. |
-| [`.opencode/agents/`](.opencode/agents/) | `leader`, `spec-author`, `test-generator`, `implementer`, `reviewer`, `github-handler`. |
-| [`.opencode/commands/`](.opencode/commands/) | `/next-feature`, `/close-session`. |
-| [`.agents/skills/gh-stack/`](.agents/skills/gh-stack/) | Official GitHub `gh-stack` skill, shipped to targets for initiative stacks. |
-| [`templates/`](templates/) | Project-owned files rendered into target repos. |
-| [`schema/`](schema/) | JSON schemas for the harness files. |
+| `feature_list.json`, `specs/<NNN>_<name>/` | Target queue and SDD package (`requirements`, `design`, `tasks`, `tests`). |
+| `progress/` | Bitácora: `current.md`, append-only `history.md`, `active/<name>.md` for parallel work. |
+| [`init.sh`](init.sh) | Executable gate; `--strict` also fails on warnings. |
+| [`harness.config.json`](harness.config.json) | Adapter: `harness_version: 2`, `runners`, checks, protected paths, role tiers. |
+| [`bin/harness`](bin/harness), [`bin/validate.py`](bin/validate.py), [`bin/selftest.py`](bin/selftest.py) | Installer/sync/doctor, `test-lock`, deterministic `git`; structure, locks, `## Slice`, `tests.md`, protected paths; behavioral self-test. |
+| [`.agents/skills/`](.agents/skills/) | `sdd-spec`, `tdd-handoff`, `epic-workflow`, `session-close`, `review-checklist`, `gh-stack`; `harness-orchestrator` with native runners. |
+| `.agents/checkpoints-project.md` | Project-specific review checkpoints that extend the inherited `review-checklist`; created once, never overwritten by sync. |
 
 ## 3. Before starting (mandatory)
 
-1. Run `./init.sh` and verify it is green. Unexpected failures mean **stop** and
-   fix the environment.
-2. Read [`.agents/status.md`](.agents/status.md) and the documentation router
-   (§8) before touching harness assets.
-3. This repo has no feature queue (`feature_queue: false`): make one coherent
-   change at a time, update the live doc and its `templates/` counterpart
-   together, and leave `./init.sh` green.
+1. Run `./init.sh`; unexpected failures mean **stop** and fix the environment.
+2. Read [`.agents/status.md`](.agents/status.md) and the router (§8).
+3. Make one coherent change; update the live doc and its `templates/` or
+   `adapters/` counterpart together; read the owning skill.
 
 ## 4. Hard rules
 
-- **One change at a time.** Do not mix unrelated changes in one session.
-- **Keep `./init.sh` green.** It is the executable gate for this repository.
-- **Slice vertically by default.** Prefer one thin, demoable end-to-end
-  increment whose acceptance is observable behavior, not layer completion.
-  Indivisible work ships as one feature with the reason in `design.md`. The
-  slice contract and the exception live in [`.agents/specs.md`](.agents/specs.md).
-- **Git and GitHub mutations belong to `github-handler`.** Only it may create
-  branches, stage, commit, push, tag or open/edit PRs. Other agents may inspect
-  read-only (`git status`, `git diff`, `git log`, `gh pr view`); the leader
-  passes the full context and accepts only `OK` or `KO: <reason>`. The leader
-  never launches it without prior explicit user permission for the requested
-  operation, including branch preparation. Merges, force-pushes and history
-  rewrites require explicit user authorization for that exact action and are
-  never implied by commit/push approval.
-- **Do not commit without explicit user approval.** The atomic commit is the
-  final step, after implementation, review and user review of the working tree;
-  the leader executes it through `github-handler`.
-- **Do not push without explicit user approval.**
+- **One change at a time; keep `./init.sh` green.** It is the executable gate.
+- **Slice vertically by default.** One thin, demoable end-to-end increment;
+  indivisible work records why in `design.md`. EARS, the slice contract and
+  effort lanes live in [sdd-spec](.agents/skills/sdd-spec/SKILL.md).
+- **Git and GitHub mutations are deterministic.** Only
+  `bin/harness git <prepare|commit|push|pr|sync-stack> ... --approved` mutates
+  git/GitHub; there is no LLM git agent. Never run it without prior explicit user
+  permission for that exact operation. It validates conventional messages/titles
+  and fails closed on dirty trees, divergence, force-pushes, stash, reset and
+  merges; merge, force-push and history rewrite need explicit authorization.
+  **No commit or push without explicit user approval.**
 - **Tests belong exclusively to `test-generator`.** Only it edits tests,
-  fixtures, snapshots, test assets, assertions, expected outputs and the test
-  handoff. Leader reads and forwards `THIS IS THE TESTS -> progress/tests_<name>.md`
-  plus its full unchanged contract before implementer reproduces RED and changes
-  only production to GREEN. Corrections/new coverage return through leader to
-  generator; no role relaxes tests to pass. Missing requirements or open gates
-  return `REQUIREMENTS_MISSING` / `GATE_OPEN` to the leader; nobody invents
-  requirements or bypasses gates. See
-  [test handoff](.agents/specs.md#test-generation-and-handoff).
-- **Optional epics are sequential.** The same `initiative` groups features in
-  ascending id order; finish predecessor review/user gates before the next
-  feature, not necessarily its PR merge. Build one linear `gh stack` per epic
-  through `github-handler`. Follow
-  [epics and stacked PRs](.agents/specs.md#epics-and-stacked-prs) for safe branch
-  preparation and one PR per feature, never an aggregate epic PR.
-- **Keep docs and templates in sync.** A rule change updates the live file and
-  the matching `templates/` file in the same change.
-- **Leave the repository clean** when closing (see §6).
-- **If you do not know something, read the docs** (§8) before inventing it.
-- **Shared harness assets are not project code.** In a linked target, do not
-  edit `.harness/`; change the harness repo and run `harness sync`. Project
-  facts belong in the target's `.agents/` and `harness.config.json`.
-- **Inherited docs are read-only in targets.** The harness owns `CHECKPOINTS.md`,
-  `.agents/specs.md`, the agent/command prompts, `init.sh` and
-  `specs/_template/`. A target never edits them: project additions go in the
-  `<doc>-project.md` sibling (`.agents/specs-project.md`,
-  `CHECKPOINTS-project.md`), created by the installer and never overwritten by
-  sync. `harness sync` restores inherited files and the validator rejects local
-  edits.
-- **Never test documentation, layout or file names.** Docs, directory structure
-  and filenames are verified by review or the quick structural check in
-  `init.sh`, never by project tests (no Python/TypeScript suite asserting files
-  exist or match). Tests verify behavior only.
+  fixtures, assets, assertions, expected outputs and the handoff, and only it
+  runs `harness test-lock create <name> --files ...` to write
+  `progress/tests_<name>.lock.json`. The leader verifies the lock
+  (`harness test-lock verify <name>`) and forwards
+  `THIS IS THE TESTS -> progress/tests_<name>.md` by reference. The implementer
+  reproduces RED, changes only production to GREEN; corrections go back through
+  the leader; `REQUIREMENTS_MISSING` / `GATE_OPEN` stop at the leader.
+- **Effort lanes and safe parallelism.** `quick`, `standard` and `complex` scale
+  the flow ([specs](.agents/specs.md#effort-lanes)); read-only research and
+  review may run in parallel. Independent features need
+  `agents.max_features_in_progress > 1`, isolated worktrees, different or no
+  `initiative`, and `progress/active/<name>.md`; same-epic work stays sequential.
+- **Optional epics are sequential.** Same `initiative`, ascending id; finish
+  predecessor review/user gates before the next feature, not necessarily its PR
+  merge. Branch, PR and stack sync run through `bin/harness git ... --approved`
+  ([epic-workflow](.agents/skills/epic-workflow/SKILL.md); never an aggregate PR).
+- **Docs, templates and adapters stay in sync.** Update the counterpart in the
+  same change.
+- **Shared assets are not project code.** In a linked target, do not edit
+  `.harness/`; change the harness repo and run `harness sync`. Project facts
+  belong in `.agents/` and `harness.config.json`.
+- **Inherited docs and adapter files are read-only in targets.** The harness
+  owns `.agents/specs.md`, `.agents/skills/**`, `init.sh`, `specs/_template/`
+  and runner files; project additions go in `.agents/specs-project.md` /
+  `.agents/checkpoints-project.md`, never overwritten.
+- **Protected paths and docs.** `agents.protected_paths` are read-only
+  (`validate.py --check-protected-paths`); docs, layout and file names are
+  verified by review or `init.sh`, never by tests. Tests verify behavior only.
 
 ## 5. SDD flow
 
 ```text
 pending → [spec-author] → spec_ready → ⏸ HUMAN → in_progress
-        → [leader → test-generator → leader → implementer → reviewer]
-        → ⏸ USER reviews → OK
-        → [github-handler] atomic commits → done
+        → [tests + lock → implementer → reviewer] → ⏸ USER → harness git commit → done
 ```
 
-This flow ships to target projects (`feature_queue: true`). This source repo
-has no queue (`feature_queue: false`) and edits harness assets directly; keep
-`./init.sh` green and let the user review the working tree before commits.
+`quick` skips the spec and keeps one gate before commit; `standard` runs the
+full flow with a test contract per coherent slice; `complex` adds parallel
+read-only exploration and multi-angle review. Effort lanes and both gates live in
+[specs](.agents/specs.md#effort-lanes); this source repo edits assets directly and
+leaves review to the user.
 
-1. The `leader` finds the first `pending` feature with `sdd: true`.
-2. It launches `spec-author`, which creates
-   `specs/<NNN>_<name>/{requirements,design,tasks}.md` and sets the feature to
-   `spec_ready`.
-3. **Pause.** The human reads the spec and approves (or requests changes).
-4. On approval, the `leader` sets the feature to `in_progress` and launches
-   `test-generator`, reads its full persistent contract and `tests.md`, then
-   relays them unchanged with the exact marker to `implementer`. Direct work
-   uses approved acceptance.
-5. Each task cycles generator RED → leader handoff → implementer minimal GREEN.
-   Implementer never edits tests and marks only implementation tasks; leader
-   reflects generator task completion from its recorded evidence.
-6. The `reviewer` verifies `R<n>` (or direct acceptance) ↔ test traceability in
-   `tests.md`, meaningful RED/GREEN and unchanged tests against the handoff
-   baseline, and no task is left `[ ]`; it approves or rejects with a verdict
-   file.
-7. **Pause.** The user reviews the uncommitted working tree and gives explicit
-   approval.
-8. With approval: the leader sets the feature to `done`, moves the summary to
-   `progress/history.md`, deletes the feature's per-feature progress artifacts
-   (`progress/{spec,tests,impl,review}_<name>.md`; git keeps them) and launches
-   `github-handler` for the atomic commit.
-
-Details: [`.agents/specs.md`](.agents/specs.md).
+1. The leader resumes the sole `in_progress` feature or picks the first eligible
+   one; `spec-author` writes the spec, sets `spec_ready`, then **pause** for
+   human approval or change requests.
+2. On approval, `test-generator` writes tests, RED, `tests.md`, the contract and
+   the lock; the leader verifies it and forwards it by reference. The implementer
+   reaches GREEN with production changes only; `reviewer` applies the
+   [review-checklist](.agents/skills/review-checklist/SKILL.md) to traceability,
+   RED/GREEN, baselines and tasks, and writes a verdict.
+3. **Pause.** The user approves the uncommitted tree; then set `done`, append
+   `progress/history.md`, delete transient artifacts (§6) and commit through
+   `bin/harness git commit ... --approved`.
 
 ## 6. Session close
 
 1. Run `./init.sh` — green.
-2. Update the docs affected by the change: this file, `README.md`, `.agents/*`
-   and the matching `templates/` files.
-3. Commit atomically through `github-handler` — **only with explicit user
-   approval**.
-4. Do not leave temporary files, debug prints or context-free TODOs.
+2. Update affected docs and their `templates/`/`adapters/` counterparts.
+3. In a target: set `done`, append a compact history entry and delete
+   `progress/{spec,tests,impl,review}_<name>.md`,
+   `progress/tests_<name>.lock.json` and `progress/active/<name>.md`.
+4. Commit atomically through `bin/harness git commit ... --approved` — **only
+   with explicit user approval**.
+5. No temporary files, debug prints, locks or context-free TODOs.
 
 ## 7. If you are blocked
 
-- Re-read the relevant article in §8.
-- If a tool does not behave as expected, **do not invent a workaround**:
-  report the block and stop the session.
-- In a target project, if the block is in the spec, set the feature to `blocked`
-  and write the reason in `progress/spec_<name>.md` (spec-author) or
-  `progress/impl_<name>.md` (implementer).
+- Re-read §8 and the owning skill; if a tool misbehaves, **do not invent a
+  workaround** — report and stop.
+- In a target, set `blocked` and record the reason in `progress/spec_<name>.md`
+  (spec-author) or `progress/impl_<name>.md` (implementer).
 
 ## 8. Documentation router
 
 | Topic | File | Read it when |
 | --- | --- | --- |
-| Harness and SDD | [`.agents/specs.md`](.agents/specs.md) | Before writing or reading a spec; before touching an `sdd: true` feature |
-| Architecture | [`.agents/architecture.md`](.agents/architecture.md) | Before changing shared assets, templates, installer or validator |
-| Conventions | [`.agents/conventions.md`](.agents/conventions.md) | Before naming files, adding dependencies or changing JSON/shell/Python |
-| Style | [`.agents/style.md`](.agents/style.md) | Before writing code, docs or commits |
-| Environment | [`.agents/environment.md`](.agents/environment.md) | Before running the harness or diagnosing the environment |
-| Status and roadmap | [`.agents/status.md`](.agents/status.md) | At the start of a session |
-| Target install | [`README.md`](README.md) | Before changing the installer or templates |
+| Harness and SDD | [`.agents/specs.md`](.agents/specs.md) | Before a spec or `sdd: true` feature |
+| Specs, EARS, slices | [sdd-spec](.agents/skills/sdd-spec/SKILL.md) | Before writing a spec, design or tasks |
+| Test handoff | [tdd-handoff](.agents/skills/tdd-handoff/SKILL.md) | Before any generator/implementer/reviewer cycle |
+| Epics and PRs | [epic-workflow](.agents/skills/epic-workflow/SKILL.md) | Before preparing branches or opening PRs |
+| Session close | [session-close](.agents/skills/session-close/SKILL.md) | Before closing a session or feature |
+| Final-state review | [review-checklist](.agents/skills/review-checklist/SKILL.md) | Before a verdict, closing or committing |
+| Project review additions | `.agents/checkpoints-project.md` | When the base checklist lacks a project rule |
+| Architecture, conventions, style, environment | [`.agents/`](.agents/) | Before code, naming, dependencies or diagnostics |
+| Status and target install | [`.agents/status.md`](.agents/status.md), [`README.md`](README.md) | At session start; before installer changes |
 
-There are no separate initiative documents. Durable context lives in the topic
-docs and in each feature's `acceptance` list.
+## 9. Runners and orchestration
 
-## 9. OpenCode
-
-- **Default agent:** `leader` (configured in `opencode.json`). It orchestrates
-  and does not edit application code.
-- **Subagents:** `spec-author`, `test-generator`, `implementer`, `reviewer` and
-  `github-handler`; only the leader (or the human) launches them. The
-  `github-handler` is the sole mutator of git/gh state: the leader launches it
-  only with prior explicit user permission, passes the approved context and
-  accepts only `OK` or `KO: <reason>`.
-- **Commands:** `/next-feature` starts the next pending feature;
-  `/close-session` runs the §6 protocol.
-- **Skills:** the harness ships the official GitHub `gh-stack` skill in
-  `.agents/skills/gh-stack/` as a shared asset. Put project-specific skills in
-  `.agents/skills/` or install them with your skills manager.
-- **Direct work:** for docs or trivial fixes outside the SDD flow, switch to
-  the `build` agent (Tab) or ask the leader to do it outside the feature queue.
+- **`t3-code` / `antigravity`** install the orchestrator skill: native
+  delegation, `agents.roles` tiers (`reasoning`, `coding`, `fast`), live subagent
+  reuse and isolated worktrees.
+- **`opencode`** installs five lean roles, two commands and `opencode.json` with
+  `leader` as default.
+- **`generic`** installs only the constitution, skills and CLI. No runner has a
+  `github-handler`; project skills go in `.agents/skills/`.
 
 ## 10. Maintaining the harness
 
-When you change a shared asset:
+1. Change the source; update the affected `templates/` or `adapters/` file.
+2. Update `README.md` on layout changes; cover behavior in `bin/selftest.py`.
+3. Add a `-project.md` template and `PROJECT_DOC_TEMPLATES` entry for new docs.
+4. Run `./init.sh` (with `--check-protected-paths`), then sync linked targets.
 
-1. Change the source in this repo (agents, process docs, validator, installer,
-   templates).
-2. Update the affected project-owned templates in `templates/` so new targets
-   get the same rule.
-3. Update `README.md` if the installer, layout or workflow changes.
-4. Add or update the self-test in `bin/selftest.py` when the change is
-   non-trivial.
-5. If a shared doc accepts project additions, add its `-project.md` template to
-   `templates/` and `PROJECT_DOC_TEMPLATES` in `bin/harness_lib/constants.py`;
-   sync must never overwrite the sibling.
-6. Run `./init.sh`. It must be green.
-7. In linked targets, run `harness sync <target>`; in vendored targets, the
-   user decides when to sync.
-
-Never break existing target installs silently. If a change requires a manual
-migration, document it in `README.md` and in the feature's `design.md`.
+Never break existing installs silently; document migrations in `README.md` and
+the feature's `design.md`.

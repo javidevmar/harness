@@ -6,8 +6,9 @@
 Context for AI agents working in `{{COMPONENT_PATH}}`. Read the root
 [`AGENTS.md`](../AGENTS.md) first; this file only adds component-specific facts.
 
-The root constitution, `.agents/specs.md` and `CHECKPOINTS.md` apply here
-without exception. If a rule in this file conflicts with the root, the root
+The root constitution, `.agents/specs.md` and the
+[`review-checklist`](../.agents/skills/review-checklist/SKILL.md) skill apply
+here without exception. If a rule in this file conflicts with the root, the root
 wins and this file must be fixed.
 
 ## What this component is

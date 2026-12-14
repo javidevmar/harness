@@ -2,7 +2,8 @@
   "$schema": "./.harness/schema/harness.config.schema.json",
   "project": "{{PROJECT_NAME}}",
   "description": "{{PROJECT_DESCRIPTION}}",
-  "harness_version": 1,
+  "harness_version": 2,
+  "runners": {{RUNNERS_JSON}},
   "language": "en",
   "paths": {
     "feature_list": "feature_list.json",
@@ -19,7 +20,14 @@
   },
   "agents": {
     "max_features_in_progress": 1,
-    "protected_paths": []
+    "protected_paths": [],
+    "roles": {
+      "leader": {"tier": "reasoning"},
+      "spec_author": {"tier": "reasoning"},
+      "test_generator": {"tier": "coding"},
+      "implementer": {"tier": "coding"},
+      "reviewer": {"tier": "reasoning"}
+    }
   },
   "sdd": {
     "default": true,

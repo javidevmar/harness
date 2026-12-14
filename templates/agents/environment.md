@@ -5,8 +5,11 @@ Context for AI agents. General index: [`../AGENTS.md`](../AGENTS.md).
 ## Prerequisites
 
 - TODO: runtimes, package managers, services, credentials.
-- `gh` plus the `gh-stack` extension (`gh extension install github/gh-stack`)
-  when the project uses `initiative` epics; standalone features need only `gh`.
+- `git` and `gh`; add the `gh-stack` extension
+  (`gh extension install github/gh-stack`) when the project uses `initiative`
+  epics. Standalone features need only `gh`.
+- Installed harness runner(s): TODO (`t3-code`, `antigravity`, `opencode`,
+  `generic`).
 
 ## Setup
 
@@ -18,10 +21,24 @@ Context for AI agents. General index: [`../AGENTS.md`](../AGENTS.md).
 
 ```bash
 ./init.sh
+python3 .harness/bin/validate.py . --check-protected-paths
 ```
 
 The real project commands live in `harness.config.json` (`setup` and `checks`).
 Keep this document and the config in sync.
+
+## Test lock and Git CLI
+
+```bash
+.harness/bin/harness test-lock create <name> --files <test-paths...>
+.harness/bin/harness test-lock verify <name>
+
+.harness/bin/harness git prepare <name> --remote origin --approved
+.harness/bin/harness git commit --message "feat: ..." --files <paths...> --approved
+```
+
+Every `harness git` operation needs prior explicit user permission for that
+exact operation; `--approved` records it. Without it the CLI refuses.
 
 ## Services and data
 

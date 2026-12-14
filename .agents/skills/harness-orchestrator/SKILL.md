@@ -1,0 +1,70 @@
+---
+name: harness-orchestrator
+description: Orchestrate the five SDD harness roles natively inside T3 Code or Antigravity using delegate_task, invoke_subagent, model-tier routing, effort lanes, safe parallelism, isolated worktrees, and the deterministic harness CLI. Use whenever acting as leader in a T3 Code or Antigravity session, starting the next feature from feature_list.json, delegating spec-author/test-generator/implementer/reviewer work, or coordinating parallel features—even if the user only says "next feature", "implement feature N", or "orchestrate this".
+---
+
+# Harness orchestrator (T3 Code & Antigravity)
+
+Use this skill when acting as `leader` inside a runtime with native subagent
+orchestration. `AGENTS.md` and `.agents/specs.md` stay authoritative; this skill
+maps the five harness roles to native tools so you get full parallelism and
+multi-model routing without OpenCode-specific files.
+
+## Roles and model tiers
+
+Read `agents.roles` in `harness.config.json` to route each role to the right
+model tier (`reasoning` where judgment matters, `coding` where fast, accurate
+code generation matters):
+
+| Role | Default tier | Responsibility |
+| --- | --- | --- |
+| `leader` | `reasoning` | Decompose, gate, verify locks and coordinate; never implements. |
+| `spec-author` | `reasoning` | Writes `requirements.md`, `design.md`, `tasks.md` via `sdd-spec`. |
+| `test-generator` | `coding` | Sole test owner: RED, contract, `tests.md`, `test-lock create` via `tdd-handoff`. |
+| `implementer` | `coding` | Minimal production code to GREEN via `tdd-handoff`; never edits tests. |
+| `reviewer` | `reasoning` | Read-only verdict via `review-checklist`; never edits code or tests. |
+
+## Native runtime mapping
+
+- **Antigravity:** launch roles with `invoke_subagent`; for small corrections in
+  the same feature, resume the live child via `send_message` instead of paying a
+  cold start. Use `workspace: "share"` for isolated parallel worktrees.
+- **T3 Code:** call `orchestrator_capabilities` once, then use `delegate_task`
+  mapping `target.model` / `target.providerInstanceId` to the configured role
+  tier (or user-requested model). Use `isolation: "worktree"` for independent
+  parallel features. Start a fresh `delegate_task` for new reviews; fix tiny
+  findings yourself.
+- Always communicate contracts through files on disk and collect one-line
+  markers (`spec_ready -> ...`, `THIS IS THE TESTS -> ...`,
+  `implemented -> ...`, `APPROVED -> ...`). Never let children talk directly
+  to each other; route every correction through the leader.
+
+## Effort lanes (`effort` in `feature_list.json`)
+
+| Effort | Flow | Human gates |
+| --- | --- | --- |
+| `quick` | `test-generator → implementer → reviewer` from `acceptance` (no spec). | 1 (before commit) |
+| `standard` *(default)* | `spec-author → ⏸ → test-generator (slice + lock) → implementer → reviewer → ⏸ → commit`. | 2 (spec + commit) |
+| `complex` | Parallel read-only exploration → `standard` + parallel multi-angle review. | 2 (spec + commit) |
+
+Never launch `implementer` on `pending` or `spec_ready`, and never skip the
+pre-commit human gate.
+
+## Safe parallelism
+
+- **Always safe:** parallel read-only codebase exploration before `spec-author`
+  and parallel read-only multi-angle review (e.g., test/traceability reviewer +
+  architecture/security reviewer).
+- **Parallel features:** allowed only when `agents.max_features_in_progress > 1`,
+  features do not share an `initiative`, each runs in its own isolated worktree,
+  and each writes state to `progress/active/<name>.md` instead of colliding on
+  `progress/current.md`. Same-epic features stay strictly sequential.
+
+## Mechanical gate and deterministic git
+
+- Let `./init.sh --strict` handle mechanical verification (`test-lock verify`,
+  `## Slice`, `tests.md` coverage, protected paths and project checks) so
+  reviewers focus on semantic quality.
+- Run all git/GitHub mutations through `.harness/bin/harness git ... --approved`
+  (`bin/harness` in the source repo) only after explicit user permission for
+  that exact operation. Follow `epic-workflow` and `session-close`.

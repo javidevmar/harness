@@ -1,0 +1,694 @@
+"""Deterministic git / GitHub CLI executor for the harness.
+
+Replaces the old LLM `github-handler` agent: every mutation requires an
+explicit `approved=True` flag (the human gate), runs a fixed command and
+returns `(ok, payload)` so the caller can print `OK` or `KO: <reason>`.
+
+Subcommands:
+    prepare     fetch, fast-forward the base branch and create the feature
+                branch (or the next gh-stack layer)
+    commit      stage the given paths (or tracked files) and commit
+    push        push the current branch, optionally through gh-stack
+    pr          open the PR (or submit the stack) and set its title/body
+    sync-stack  reconcile a gh-stack with GitHub; never auto-resolves conflicts
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+CONVENTIONAL_RE = re.compile(
+    r"^(feat|fix|docs|refactor|test|chore|perf|ci|build|style)"
+    r"(\([a-z0-9_./-]+\))?!?: .+$"
+)
+FEATURE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+DEFAULT_PROTECTED = ("main", "master", "development")
+DEFAULT_BRANCHES = ("development", "main", "master")
+
+Result = tuple[bool, dict[str, Any]]
+
+
+def _run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            args, cwd=cwd, check=False, capture_output=True, text=True
+        )
+    except OSError as exc:
+        # Missing binary or working directory: fail closed like a CLI error.
+        return subprocess.CompletedProcess(args, 127, "", str(exc))
+
+
+def _out(result: subprocess.CompletedProcess[str]) -> str:
+    return (result.stdout or "").strip()
+
+
+def _detail(result: subprocess.CompletedProcess[str]) -> str:
+    return ((result.stderr or "") + (result.stdout or "")).strip() or "no output"
+
+
+def _ok(**payload: Any) -> Result:
+    return True, payload
+
+
+def _ko(reason: str) -> Result:
+    return False, {"reason": reason}
+
+
+def _git(target: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return _run(["git", *args], target)
+
+
+def _ref_exists(target: Path, ref: str) -> bool:
+    return _git(target, "rev-parse", "--verify", "--quiet", ref).returncode == 0
+
+
+def _local_branch(target: Path, name: str) -> bool:
+    return _ref_exists(target, f"refs/heads/{name}")
+
+
+def _remote_branch(target: Path, remote: str, name: str) -> bool:
+    return _ref_exists(target, f"refs/remotes/{remote}/{name}")
+
+
+def _read_config(target: Path) -> dict[str, Any]:
+    path = target / "harness.config.json"
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _protected_branches(target: Path) -> set[str]:
+    config = _read_config(target)
+    git_config = config.get("git") if isinstance(config.get("git"), dict) else {}
+    configured = git_config.get("protected_branches")
+    names = set(DEFAULT_PROTECTED)
+    if isinstance(configured, list):
+        names.update(item for item in configured if isinstance(item, str) and item)
+    return names
+
+
+def _resolve_base(
+    target: Path, remote: str | None
+) -> tuple[str | None, str | None]:
+    """Pick the base branch; returns (base, error)."""
+    for candidate in ("development",):
+        if _local_branch(target, candidate) or (
+            remote and _remote_branch(target, remote, candidate)
+        ):
+            return candidate, None
+
+    existing = [
+        candidate
+        for candidate in ("main", "master")
+        if _local_branch(target, candidate)
+        or (remote and _remote_branch(target, remote, candidate))
+    ]
+    if len(existing) == 1:
+        return existing[0], None
+    if len(existing) > 1:
+        if not remote:
+            return None, "ambiguous or missing base branch"
+        symref = _run(["git", "ls-remote", "--symref", remote, "HEAD"], target)
+        if symref.returncode == 0:
+            for line in symref.stdout.splitlines():
+                if line.startswith("ref:") and line.endswith("HEAD"):
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        name = parts[1].removeprefix("refs/heads/")
+                        if name in existing:
+                            return name, None
+        return None, "ambiguous or missing base branch"
+    return None, "ambiguous or missing base branch"
+
+
+def _update_base(target: Path, base: str, remote: str | None) -> str | None:
+    """Check out `base` and fast-forward it from the remote; returns error."""
+    if not _local_branch(target, base):
+        if not remote or not _remote_branch(target, remote, base):
+            return f"base branch '{base}' does not exist"
+        checkout = _git(
+            target, "checkout", "-b", base, f"{remote}/{base}"
+        )
+        if checkout.returncode != 0:
+            return f"git checkout failed: {_detail(checkout)}"
+        return None
+
+    checkout = _git(target, "checkout", base)
+    if checkout.returncode != 0:
+        return f"git checkout failed: {_detail(checkout)}"
+    if remote and _remote_branch(target, remote, base):
+        merge = _git(target, "merge", "--ff-only", f"{remote}/{base}")
+        if merge.returncode != 0:
+            return (
+                f"base branch '{base}' has diverged from "
+                f"'{remote}/{base}'"
+            )
+    return None
+
+
+def _pr_state(target: Path, number: Any) -> str | None:
+    result = _run(
+        ["gh", "pr", "view", str(number), "--json", "state"], target
+    )
+    if result.returncode != 0:
+        return None
+    try:
+        data = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None
+    return data.get("state") if isinstance(data, dict) else None
+
+
+def _stack_chains(target: Path) -> list[dict[str, Any]] | None:
+    view = _run(["gh", "stack", "view", "--json"], target)
+    if view.returncode != 0:
+        return None
+    try:
+        data = json.loads(view.stdout)
+    except json.JSONDecodeError:
+        return None
+    if isinstance(data, dict):
+        branches = data.get("branches")
+    elif isinstance(data, list):
+        branches = data
+    else:
+        branches = None
+    if not isinstance(branches, list):
+        return None
+    return [item for item in branches if isinstance(item, dict)]
+
+
+def _prepare_stack(
+    target: Path, feature: str, base: str, remote: str | None
+) -> Result:
+    branch = f"feature/{feature}"
+    branches = _stack_chains(target) or []
+    predecessor: dict[str, Any] | None = None
+    for item in reversed(branches):
+        name = item.get("name")
+        if not isinstance(name, str) or name == branch:
+            continue
+        predecessor = item
+        break
+
+    if predecessor is not None:
+        pr = predecessor.get("pr") if isinstance(predecessor.get("pr"), dict) else {}
+        state = pr.get("state")
+        number = pr.get("number")
+        if state is None and number is not None:
+            state = _pr_state(target, number)
+        merged = predecessor.get("isMerged") is True or state == "MERGED"
+        if not merged:
+            name = predecessor["name"]
+            checkout = _git(target, "checkout", name)
+            if checkout.returncode != 0:
+                return _ko(f"git checkout failed: {_detail(checkout)}")
+            if remote and _remote_branch(target, remote, name):
+                refresh = _git(target, "merge", "--ff-only", f"{remote}/{name}")
+                if refresh.returncode != 0:
+                    return _ko(
+                        f"predecessor branch '{name}' has diverged from "
+                        f"'{remote}/{name}'"
+                    )
+            add = _run(["gh", "stack", "add", branch], target)
+            if add.returncode != 0:
+                return _ko(f"gh stack add failed: {_detail(add)}")
+            return _ok(stack={"mode": "add", "predecessor": name})
+
+    checkout = _git(target, "checkout", base)
+    if checkout.returncode != 0:
+        return _ko(f"git checkout failed: {_detail(checkout)}")
+    init = _run(["gh", "stack", "init", branch, "--base", base], target)
+    if init.returncode != 0:
+        return _ko(f"gh stack init failed: {_detail(init)}")
+    return _ok(stack={"mode": "init", "base": base})
+
+
+def git_prepare(
+    target: Path,
+    feature: str,
+    *,
+    initiative: str | None = None,
+    remote: str | None = None,
+    base: str | None = None,
+    approved: bool = False,
+) -> Result:
+    """Prepare the feature branch (or epic stack layer) from an updated base."""
+    if not approved:
+        return _ko("explicit user approval (--approved) is required")
+    if not FEATURE_NAME_RE.match(feature):
+        return _ko(
+            f"invalid feature name '{feature}': must match "
+            "^[a-z0-9][a-z0-9_-]*$"
+        )
+    target = Path(target).resolve()
+    status = _git(target, "status", "--porcelain")
+    if status.returncode != 0:
+        return _ko(f"not a git repository: {_detail(status)}")
+    if status.stdout.strip():
+        return _ko("working tree is dirty")
+
+    chosen_remote = remote
+    if chosen_remote is None:
+        remotes_result = _git(target, "remote")
+        if remotes_result.returncode != 0:
+            return _ko(f"git remote failed: {_detail(remotes_result)}")
+        remotes = [line.strip() for line in remotes_result.stdout.splitlines() if line.strip()]
+        if len(remotes) > 1:
+            return _ko("multiple remotes configured; pass --remote")
+        if len(remotes) == 1:
+            chosen_remote = remotes[0]
+        elif base is None and not any(
+            _local_branch(target, candidate) for candidate in DEFAULT_BRANCHES
+        ):
+            return _ko(
+                "no git remote configured and no base branch specified"
+            )
+
+    if chosen_remote is not None:
+        fetch = _git(target, "fetch", chosen_remote)
+        if fetch.returncode != 0:
+            return _ko(f"git fetch failed: {_detail(fetch)}")
+
+    if base is None:
+        resolved_base, error = _resolve_base(target, chosen_remote)
+        if error or resolved_base is None:
+            return _ko(error or "ambiguous or missing base branch")
+    else:
+        resolved_base = base
+        if not _local_branch(target, resolved_base) and not (
+            chosen_remote and _remote_branch(target, chosen_remote, resolved_base)
+        ):
+            return _ko(f"base branch '{resolved_base}' does not exist")
+
+    error = _update_base(target, resolved_base, chosen_remote)
+    if error:
+        return _ko(error)
+    base_sha = _out(_git(target, "rev-parse", resolved_base))
+
+    branch = f"feature/{feature}"
+    if _local_branch(target, branch):
+        return _ko(f"branch {branch} already exists")
+
+    stack: dict[str, Any] | None = None
+    if initiative:
+        extension = _run(["gh", "extension", "list"], target)
+        listing = (extension.stdout or "") + (extension.stderr or "")
+        if extension.returncode != 0 or "gh-stack" not in listing:
+            return _ko("gh-stack extension not installed")
+        stack_ok, stack_payload = _prepare_stack(
+            target, feature, resolved_base, chosen_remote
+        )
+        if not stack_ok:
+            return False, stack_payload
+        stack = stack_payload.get("stack")
+    else:
+        checkout = _git(target, "checkout", "-b", branch)
+        if checkout.returncode != 0:
+            return _ko(f"git checkout failed: {_detail(checkout)}")
+
+    head_sha = _out(_git(target, "rev-parse", "HEAD"))
+    return _ok(
+        branch=branch,
+        base=resolved_base,
+        remote=chosen_remote,
+        base_sha=base_sha,
+        head_sha=head_sha,
+        stack=stack,
+    )
+
+
+def git_commit(
+    target: Path,
+    message: str,
+    *,
+    files: list[str] | None = None,
+    all_tracked: bool = False,
+    create_branch: str | None = None,
+    approved: bool = False,
+) -> Result:
+    """Stage the approved paths and create the atomic commit.
+
+    When `create_branch` is provided, safely create and switch to that new
+    local branch from HEAD (preserving the staged changes) before committing.
+    """
+    if not approved:
+        return _ko("explicit user approval (--approved) is required")
+    first_line = message.splitlines()[0] if message else ""
+    if not CONVENTIONAL_RE.match(first_line):
+        return _ko("commit message does not follow conventional commit format")
+    if not files and not all_tracked:
+        return _ko("specify --files or --all-tracked")
+
+    target = Path(target).resolve()
+    if create_branch is not None:
+        if not create_branch or create_branch.startswith("-"):
+            return _ko(f"invalid branch name '{create_branch}'")
+        if create_branch in _protected_branches(target):
+            return _ko(f"refusing to create protected branch '{create_branch}'")
+        valid_ref = _git(target, "check-ref-format", "--branch", create_branch)
+        if valid_ref.returncode != 0:
+            return _ko(f"invalid branch name '{create_branch}'")
+        if _local_branch(target, create_branch):
+            return _ko(f"branch {create_branch} already exists")
+
+    if files:
+        add = _git(target, "add", "--", *files)
+    else:
+        add = _git(target, "add", "-u")
+    if add.returncode != 0:
+        return _ko(f"git add failed: {_detail(add)}")
+
+    staged = _git(target, "diff", "--cached", "--name-only")
+    if staged.returncode != 0:
+        return _ko(f"git diff --cached failed: {_detail(staged)}")
+    if not staged.stdout.strip():
+        return _ko("nothing staged to commit")
+
+    if create_branch is not None:
+        checkout = _git(target, "checkout", "-b", create_branch)
+        if checkout.returncode != 0:
+            return _ko(f"git checkout failed: {_detail(checkout)}")
+
+    commit = _git(target, "commit", "-m", message)
+    if commit.returncode != 0:
+        return _ko(f"git commit failed: {_detail(commit)}")
+
+    sha = _out(_git(target, "rev-parse", "HEAD"))
+    branch = _out(_git(target, "branch", "--show-current"))
+    return _ok(sha=sha, branch=branch, message=message)
+
+
+def git_push(
+    target: Path,
+    *,
+    remote: str,
+    stack: bool = False,
+    approved: bool = False,
+) -> Result:
+    """Push the current branch; never a protected branch."""
+    if not approved:
+        return _ko("explicit user approval (--approved) is required")
+    target = Path(target).resolve()
+    branch = _out(_git(target, "branch", "--show-current"))
+    if not branch:
+        return _ko("no current branch (detached HEAD)")
+    if branch in _protected_branches(target):
+        return _ko(f"refusing to push protected branch '{branch}'")
+
+    if stack:
+        push = _run(["gh", "stack", "push", "--remote", remote], target)
+    else:
+        push = _git(target, "push", "-u", remote, branch)
+    if push.returncode != 0:
+        return _ko(f"push failed: {_detail(push)}")
+    return _ok(remote=remote, branch=branch, stack=stack)
+
+
+def git_pr(
+    target: Path,
+    *,
+    title: str,
+    body_file: Path,
+    base: str | None = None,
+    remote: str | None = None,
+    stack: bool = False,
+    approved: bool = False,
+) -> Result:
+    """Open the PR (or submit the stack) and verify its metadata."""
+    if not approved:
+        return _ko("explicit user approval (--approved) is required")
+    if not CONVENTIONAL_RE.match(title):
+        return _ko("PR title does not follow conventional commit format")
+
+    target = Path(target).resolve()
+    body_path = Path(body_file).expanduser()
+    if not body_path.is_absolute():
+        body_path = target / body_path
+    body_path = body_path.resolve()
+    if not body_path.is_file():
+        return _ko(f"PR body file not found: {body_path}")
+    if not body_path.read_text(encoding="utf-8").strip():
+        return _ko(f"PR body file is empty: {body_path}")
+
+    branch = _out(_git(target, "branch", "--show-current"))
+    if not branch:
+        return _ko("no current branch (detached HEAD)")
+
+    if stack:
+        if not remote:
+            return _ko("--remote is required with --stack")
+        submit = _run(
+            ["gh", "stack", "submit", "--auto", "--open", "--remote", remote],
+            target,
+        )
+        if submit.returncode == 9:
+            return _ko("stacked PRs are not enabled on repository")
+        if submit.returncode != 0:
+            return _ko(f"gh stack submit failed: {_detail(submit)}")
+        view = _run(["gh", "pr", "view", "--json", "number"], target)
+        if view.returncode != 0:
+            return _ko(f"gh pr view failed: {_detail(view)}")
+        try:
+            number = json.loads(view.stdout).get("number")
+        except json.JSONDecodeError:
+            number = None
+        if number is None:
+            return _ko("no PR found for the current branch")
+        edit = _run(
+            [
+                "gh",
+                "pr",
+                "edit",
+                str(number),
+                "--title",
+                title,
+                "--body-file",
+                str(body_path),
+            ],
+            target,
+        )
+        if edit.returncode != 0:
+            return _ko(f"gh pr edit failed: {_detail(edit)}")
+    else:
+        if not base:
+            return _ko("--base is required without --stack")
+        create = _run(
+            [
+                "gh",
+                "pr",
+                "create",
+                "--base",
+                base,
+                "--head",
+                branch,
+                "--title",
+                title,
+                "--body-file",
+                str(body_path),
+            ],
+            target,
+        )
+        if create.returncode != 0:
+            return _ko(f"gh pr create failed: {_detail(create)}")
+
+    verify = _run(
+        [
+            "gh",
+            "pr",
+            "view",
+            "--json",
+            "state,baseRefName,headRefName,url,title",
+        ],
+        target,
+    )
+    if verify.returncode != 0:
+        return _ko(f"gh pr view failed: {_detail(verify)}")
+    try:
+        data = json.loads(verify.stdout)
+    except json.JSONDecodeError:
+        return _ko("gh pr view returned invalid JSON")
+    if not isinstance(data, dict):
+        return _ko("gh pr view returned invalid metadata")
+    return _ok(
+        state=data.get("state"),
+        base=data.get("baseRefName"),
+        head=data.get("headRefName"),
+        url=data.get("url"),
+        title=data.get("title"),
+    )
+
+
+def git_sync_stack(
+    target: Path, *, remote: str, approved: bool = False
+) -> Result:
+    """Reconcile a stack with GitHub; abort on conflict/divergence."""
+    if not approved:
+        return _ko("explicit user approval (--approved) is required")
+    target = Path(target).resolve()
+    sync = _run(["gh", "stack", "sync", "--remote", remote], target)
+    output = (sync.stdout or "") + (sync.stderr or "")
+    if sync.returncode == 3 or "Sync aborted" in output:
+        return _ko("stack sync aborted due to conflict or divergence")
+    if sync.returncode != 0:
+        return _ko(f"gh stack sync failed: {_detail(sync)}")
+    return _ok(remote=remote, stack=True)
+
+
+def _emit(ok: bool, payload: dict[str, Any], json_mode: bool) -> int:
+    if json_mode:
+        if ok:
+            document = {"status": "OK", **payload}
+        else:
+            document = {"status": "KO", "reason": payload.get("reason", "")}
+        print(json.dumps(document, indent=2))
+    elif ok:
+        print("OK")
+        print(json.dumps(payload, indent=2))
+    else:
+        print(f"KO: {payload.get('reason', 'unknown error')}")
+    return 0 if ok else 1
+
+
+def _common() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--target", default=".", help="target repository")
+    common.add_argument(
+        "--approved",
+        action="store_true",
+        help="the human explicitly approved this operation",
+    )
+    common.add_argument("--json", action="store_true", help="print pure JSON")
+    return common
+
+
+def _add_commands(sub: argparse._SubParsersAction) -> None:
+    common = _common()
+
+    prepare = sub.add_parser(
+        "prepare",
+        parents=[common],
+        help="update the base branch and create the feature branch",
+    )
+    prepare.add_argument("feature_pos", nargs="?", help="feature name")
+    prepare.add_argument("--feature", dest="feature_opt", help="feature name")
+    prepare.add_argument("--initiative", help="epic name; build a gh stack")
+    prepare.add_argument("--remote")
+    prepare.add_argument("--base")
+
+    commit = sub.add_parser(
+        "commit", parents=[common], help="stage and create the atomic commit"
+    )
+    commit.add_argument("--message", "-m", required=True)
+    commit.add_argument("--files", nargs="+")
+    commit.add_argument("--all-tracked", action="store_true")
+    commit.add_argument(
+        "--create-branch",
+        help="create and switch to a new local branch from HEAD before committing",
+    )
+
+    push = sub.add_parser(
+        "push", parents=[common], help="push the current branch"
+    )
+    push.add_argument("--remote", required=True)
+    push.add_argument("--stack", action="store_true")
+
+    pr = sub.add_parser(
+        "pr", parents=[common], help="open or update the pull request"
+    )
+    pr.add_argument("--title", required=True)
+    pr.add_argument("--body-file", required=True)
+    pr.add_argument("--base")
+    pr.add_argument("--remote")
+    pr.add_argument("--stack", action="store_true")
+
+    sync_stack = sub.add_parser(
+        "sync-stack",
+        parents=[common],
+        help="reconcile a gh stack with GitHub",
+    )
+    sync_stack.add_argument("--remote", required=True)
+
+
+def _dispatch(args: argparse.Namespace) -> int:
+    target = Path(args.target).expanduser().resolve()
+    command = args.git_command
+    if command == "prepare":
+        feature = args.feature_opt or args.feature_pos
+        if not feature:
+            return _emit(False, {"reason": "feature name is required (--feature <name>)"}, args.json)
+        ok, payload = git_prepare(
+            target,
+            feature,
+            initiative=args.initiative,
+            remote=args.remote,
+            base=args.base,
+            approved=args.approved,
+        )
+    elif command == "commit":
+        ok, payload = git_commit(
+            target,
+            args.message,
+            files=args.files,
+            all_tracked=args.all_tracked,
+            create_branch=args.create_branch,
+            approved=args.approved,
+        )
+    elif command == "push":
+        ok, payload = git_push(
+            target,
+            remote=args.remote,
+            stack=args.stack,
+            approved=args.approved,
+        )
+    elif command == "pr":
+        ok, payload = git_pr(
+            target,
+            title=args.title,
+            body_file=Path(args.body_file),
+            base=args.base,
+            remote=args.remote,
+            stack=args.stack,
+            approved=args.approved,
+        )
+    elif command == "sync-stack":
+        ok, payload = git_sync_stack(
+            target, remote=args.remote, approved=args.approved
+        )
+    else:
+        ok, payload = _ko(f"unknown git command: {command}")
+    return _emit(ok, payload, args.json)
+
+
+def register(subparsers: argparse._SubParsersAction) -> None:
+    """Register `harness git ...` on the main CLI parser."""
+    git = subparsers.add_parser(
+        "git", help="deterministic git/GitHub operations (approval-gated)"
+    )
+    sub = git.add_subparsers(dest="git_command", required=True)
+    _add_commands(sub)
+    git.set_defaults(func=_dispatch)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="git_ops", description="Deterministic git/GitHub operations"
+    )
+    sub = parser.add_subparsers(dest="git_command", required=True)
+    _add_commands(sub)
+    args = parser.parse_args(argv)
+    return _dispatch(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

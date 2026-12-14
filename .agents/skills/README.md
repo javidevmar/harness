@@ -1,23 +1,31 @@
-# Skills (optional)
+# Skills
 
-The harness ships the official GitHub `gh-stack` skill (MIT) in
-`.agents/skills/gh-stack/` (upstream: `github/gh-stack`). It is a shared
-asset: change it in the harness source and `harness sync` updates targets.
-Re-vendor from the tag recorded in its frontmatter (`metadata.github-ref`) and
-keep the upstream `LICENSE`.
+Skills are loaded on demand (progressive disclosure): a runtime reads only the
+`name` and `description` frontmatter until a task matches, then loads the full
+`SKILL.md`. They are shared assets: change them in the harness source and
+`harness sync` updates targets. In a target the inherited files here are
+read-only; the constitution (`AGENTS.md`), `.agents/specs.md` and the project
+docs remain authoritative.
 
-Put project-specific OpenCode skills in this directory (`.agents/skills/`), or
-install them with your skills manager.
+## Core skills
 
-Useful capabilities for this workflow:
+| Skill | Load when |
+| --- | --- |
+| [`sdd-spec`](sdd-spec/SKILL.md) | Authoring or amending an SDD spec. |
+| [`tdd-handoff`](tdd-handoff/SKILL.md) | Tests, RED handoff, implementation to GREEN. |
+| [`epic-workflow`](epic-workflow/SKILL.md) | Epics, branches or stacked PRs. |
+| [`session-close`](session-close/SKILL.md) | Closing a reviewed feature or session. |
+| [`review-checklist`](review-checklist/SKILL.md) | Final-state review criteria and verdict format; extends to `.agents/checkpoints-project.md`. |
+| [`gh-stack`](gh-stack/SKILL.md) | Non-interactive `gh stack` (vendored, MIT). |
 
-- **Spec Driven Development** — EARS, requirements, design, tasks.
-- **Test Driven Development** — red, green, refactor.
-- **Debugging and error recovery** — reproduce, isolate, fix, verify.
-- **Git workflow and versioning** — branches, atomic commits, stacked PRs.
-- **Code simplification** — delete before adding; stdlib before dependencies.
-- **Context engineering** — keep the constitution and topic docs current.
+`gh-stack` is re-vendored from the tag recorded in its frontmatter
+(`metadata.github-ref`); keep the upstream `LICENSE`.
 
-A skill is not a rule. The constitution (`AGENTS.md`), the process
-(`.agents/specs.md`) and the project docs are authoritative; skills are
-orientation.
+## Optional runner skill
+
+| Skill | Load when |
+| --- | --- |
+| [`harness-orchestrator`](harness-orchestrator/SKILL.md) | Native T3 Code or Antigravity. |
+
+Project-specific skills may also live in `.agents/skills/`; `harness sync`
+restores only the inherited files, and a project skill never forks one of them.

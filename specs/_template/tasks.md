@@ -1,19 +1,25 @@
 # Tasks — {{FEATURE_NAME}}
 
-Each behavioral task cycles test-generator RED → leader full contract handoff →
-implementer minimal GREEN. For SDD features the generator also maintains
-`specs/<NNN>_<name>/tests.md`, the requirement/task → tests table. T1 is one
-walking skeleton from entry point to data to response through declared layers,
-minimal and possibly stubbed; later tasks widen it, not horizontal layer
-batches. Leader marks combined tasks `[x]` only from generator RED and
-implementer GREEN evidence; implementer marks only separate implementation
-subtasks, never claims generator test work.
+Tests are generated per coherent slice, not cold-started per micro-task. For SDD
+features the generator writes `specs/<NNN>_<name>/tests.md`, the
+requirement/task → tests table, and locks the handoff with
+`harness test-lock create <name> --files ...`. The leader runs
+`harness test-lock verify <name>` and forwards
+`THIS IS THE TESTS -> progress/tests_<name>.md` by reference, never as a chat
+copy. The implementer reads that contract from disk, reproduces RED and changes
+production only to GREEN. Implementer marks only its own implementation
+subtasks; generator test work is reflected by the leader from recorded evidence.
+T1 is one walking skeleton from entry point to data to response through the
+declared layers, minimal and possibly stubbed; later tasks widen it, not
+horizontal layer batches.
 
-- [ ] T1 — Walking skeleton: test-generator writes failing end-to-end test and
-      `progress/tests_<name>.md`; leader forwards exact marker/full contract;
-      implementer reproduces RED and changes only production to GREEN. Covers: R1.
-- [ ] T2 — Widen same path: test-generator extends coverage, records RED and
-      refreshes full contract through leader; implementer minimal GREEN. Covers: R1, R2.
+- [ ] T1 — Walking skeleton: test-generator writes the slice test, meaningful
+      RED, contract and `tests.md`, then runs `test-lock create`; leader verifies
+      the lock and forwards the marker by reference; implementer reproduces RED
+      and makes the minimum production change to GREEN. Covers: R1.
+- [ ] T2 — Widen the same path: test-generator extends slice coverage, records
+      RED and refreshes the contract, `tests.md` and lock; implementer minimal
+      GREEN. Covers: R1, R2.
 - [ ] T3 — Docs, migration or generated production artifact. Covers: R2.
-- [ ] T4 — Final gate `./init.sh`, traceability and unchanged test SHA baselines.
-      Covers: R1–R3.
+- [ ] T4 — Final gate: `./init.sh` (lock verify), traceability evidence and
+      unchanged test baselines. Covers: R1–R3.
