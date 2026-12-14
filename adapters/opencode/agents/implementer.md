@@ -48,8 +48,10 @@ Load `.agents/skills/tdd-handoff/SKILL.md`. Implement exactly one
 1. Read `AGENTS.md`, `.agents/specs.md`, the topic docs and the full spec.
 2. Reproduce the recorded RED before production edits; record command, output
    and exit code.
-3. Implement the minimum production change to GREEN. No test, fixture,
-   snapshot, asset or lock edits, including via shell.
+3. Implement the minimum production change to GREEN. If `ponytail` is available,
+   follow its active level (`lite`/`full`/`ultra`)—otherwise apply YAGNI—without
+   dropping approved `R<n>` or editing tests, fixtures, snapshots, assets or
+   locks, including via shell.
 4. Run `./init.sh`; it verifies the test lock, `## Slice`, `tests.md` coverage
    and project checks.
 5. Mark only your implementation tasks `[x]`; never claim generator RED tasks.

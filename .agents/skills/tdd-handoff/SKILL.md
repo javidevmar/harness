@@ -68,9 +68,17 @@ resuming on `GATE_OPEN`.
 2. Implement the minimum production change to reach GREEN. Never modify tests,
    fixtures, snapshots, assets, `tests.md`, the handoff or the lock—including
    via shell commands.
+   - **Simplicity / Ponytail:** if the `ponytail` skill is available in the
+     runtime, respect its active level (`lite`, `full`, `ultra`); otherwise
+     apply a built-in YAGNI check (prefer stdlib/platform/existing helpers over
+     new abstractions). Never let Ponytail touch, delete or weaken tests, nor
+     silently drop an approved `R<n>`—if a requirement looks redundant, stop and
+     request a spec amendment.
 3. Run `./init.sh` (which runs `test-lock verify` and all project checks).
 4. Write `progress/impl_<name>.md` recording the `R<n> → test` map, reproduced
-   RED and final GREEN outputs, and any pending branch/PR actions.
+   RED and final GREEN outputs, justification for any non-obvious abstraction
+   (e.g., `R<n>`, architecture/security boundary, `Enabler: yes`), and any
+   pending branch/PR actions.
 5. Return one marker:
    - `implemented -> progress/impl_<name>.md`
    - `tests_requested -> progress/impl_<name>.md` (missing coverage or defective test)

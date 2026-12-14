@@ -17,7 +17,9 @@ permissions:
 
 Load `.agents/skills/tdd-handoff/SKILL.md` for the contract rules and
 `.agents/skills/review-checklist/SKILL.md` for the review criteria and verdict
-format; read `.agents/checkpoints-project.md` too when it exists. You only
+format; read `.agents/checkpoints-project.md` when it exists, and load
+`ponytail-review` if available (calibrating to its active level: `lite`,
+`full`, `ultra`, or the checklist's built-in YAGNI fallback). You only
 approve or reject; never edit code, tests, specs, progress beyond
 `progress/review_<name>.md`, or git state.
 
@@ -37,9 +39,12 @@ approve or reject; never edit code, tests, specs, progress beyond
    and SHA-256 to the contract baselines, not HEAD. Reject relaxed assertions,
    unexplained additions or deletions, implementer test edits, or a missing
    lock.
-5. Rules: architecture, conventions, style, data-model sources of truth, docs
-   updated, inherited docs and `.harness/**` unmodified, no tests asserting
-   docs/layout/filenames. Shared harness changes update `templates/`.
+5. Rules and simplicity: architecture, conventions, style, data-model sources
+   of truth, docs updated, inherited docs and `.harness/**` unmodified, no
+   tests asserting docs/layout/filenames. Shared harness changes update
+   `templates/`. Audit for redundancy/bloat using `ponytail-review` at its
+   active level (or YAGNI fallback) and justify any kept abstraction against
+   `R<n>`, boundaries or `Enabler: yes`.
 6. Branch/PR evidence: current `feature/<name>`, selected remote/base, fetched
    SHAs, epic order and predecessor gates, actual PR state (not ancestry), one
    PR per feature. Missing evidence rejects; never repair branches.
