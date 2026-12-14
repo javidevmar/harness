@@ -976,6 +976,51 @@ def check_efforts(base: Path) -> None:
         "agents.roles.implementer.options.variant must be a string or boolean",
     )
 
+    # Restore valid role, then validate agents.tournament settings.
+    set_role({"tier": "coding"})
+
+    def set_tournament(tournament_cfg: Any) -> None:
+        edit_json(
+            target / "harness.config.json",
+            lambda data: data.setdefault("agents", {}).__setitem__(
+                "tournament", tournament_cfg
+            ),
+        )
+
+    set_tournament(
+        {
+            "enabled": True,
+            "candidates": 3,
+            "efforts": ["complex"],
+            "profiles": ["minimal", "idiomatic", "defensive"],
+        }
+    )
+    must_run(validate(target))
+
+    set_tournament({"enabled": True, "candidates": 4})
+    expect(
+        must_fail(validate(target)),
+        "agents.tournament.candidates must be an integer between 1 and 3",
+    )
+
+    set_tournament({"enabled": True, "candidates": True})
+    expect(
+        must_fail(validate(target)),
+        "agents.tournament.candidates must be an integer between 1 and 3",
+    )
+
+    set_tournament({"enabled": True, "efforts": ["invalid"]})
+    expect(
+        must_fail(validate(target)),
+        "agents.tournament.efforts must list values from quick, standard, complex",
+    )
+
+    set_tournament({"enabled": True, "profiles": []})
+    expect(
+        must_fail(validate(target)),
+        "agents.tournament.profiles must be a non-empty array of strings",
+    )
+
 
 def check_parallel(base: Path) -> None:
     target = install_target(base, "parallel-link", "generic", "link")

@@ -70,6 +70,10 @@ with `agents.max_features_in_progress > 1`, each in its own worktree and
 `progress/active/<name>.md`; same-epic work and one feature's specs/tasks never.
 All project worktrees live under `~/.agents/worktrees/<repo>/<name>` (never in
 sibling directories) and must be cleaned up immediately after each run finishes.
+Optional Best-of-N `implementer` tournaments (`agents.tournament` in
+`harness.config.json`, up to 3 parallel coding candidates against the same
+locked RED tests, judged in one pass by `reviewer`) live in
+[harness-orchestrator](skills/harness-orchestrator/SKILL.md).
 
 ## The two human gates
 

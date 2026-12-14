@@ -72,6 +72,44 @@ pre-commit human gate.
   Check `git worktree list` before closing so no orphaned worktree is ever
   left behind in any repository.
 
+## Multi-candidate implementer tournament (Best-of-N)
+
+When `agents.tournament.enabled` is `true` in `harness.config.json` and the
+feature's `effort` is in `agents.tournament.efforts` (default `["complex"]`,
+or when the user explicitly requests parallel candidates), run **2–3** cheap
+coding `implementer` candidates (e.g. DeepSeek) in parallel on the **same
+locked RED contract** and let one `reviewer` (`reasoning` tier) pick the best
+implementation or synthesize across winners. Keep `candidates <= 3` (never > 3;
+`quick` stays `1`). Spec authoring and review stay single-pass.
+
+1. **Seed identical RED state into isolated worktrees:** all candidates start
+   from the exact same spec + `progress/tests_<name>.md` +
+   `progress/tests_<name>.lock.json`. Because uncommitted RED files are absent
+   from a fresh `HEAD` worktree, propagate the RED snapshot into each candidate
+   worktree before implementation (and extract only the production diff
+   afterward), or use an explicitly approved `test:` checkpoint commit when the
+   user prefers.
+2. **Assign complementary design profiles** (from `agents.tournament.profiles`)
+   so candidates explore genuinely distinct solutions instead of clones:
+   - **2 candidates:** `minimal` (Ponytail / shortest diff, zero extra
+     abstractions) vs `idiomatic` (cleanest architecture fit & types).
+   - **3 candidates:** `minimal`, `idiomatic`, and `defensive` (explicit error
+     handling, invariants, edge-case resilience).
+3. **Mechanical filter first (zero wasted review tokens):** every candidate
+   must pass `./init.sh --strict` (including SHA-256 `test-lock verify` and all
+   project checks) and touch production files only. Disqualify any RED
+   candidate or lock violation automatically before calling `reviewer`.
+4. **Single-pass `reviewer` judge / synthesis:** send only the passing
+   candidates' production diffs to `reviewer` (`review-checklist` multi-candidate
+   comparison). It returns either:
+   - `WINNER: <candidate>` — apply that candidate's production diff to the main
+     working tree.
+   - `SYNTHESIS: base=<candidate> + take <change> from <other>` — apply the
+     base diff plus the named improvement(s), then re-verify with `reviewer`.
+5. **Final gate & mandatory worktree cleanup:** run `./init.sh --strict` on the
+   integrated working tree, then immediately remove and prune every candidate
+   worktree (`git worktree list` clean) before the user pre-commit gate.
+
 ## Mechanical gate and deterministic git
 
 - Let `./init.sh --strict` handle mechanical verification (`test-lock verify`,

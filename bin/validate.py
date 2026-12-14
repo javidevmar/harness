@@ -521,6 +521,54 @@ def validate_config(
                                         f"harness.config.json: agents.roles.{role}"
                                         f".options.{opt_key} must be a string or boolean"
                                     )
+        tournament = agents.get("tournament")
+        if tournament is not None:
+            if not isinstance(tournament, dict):
+                report.fail(
+                    "harness.config.json: agents.tournament must be an object"
+                )
+            else:
+                enabled = tournament.get("enabled")
+                if enabled is not None and not isinstance(enabled, bool):
+                    report.fail(
+                        "harness.config.json: agents.tournament.enabled "
+                        "must be a boolean"
+                    )
+                candidates = tournament.get("candidates")
+                if candidates is not None and (
+                    not isinstance(candidates, int)
+                    or isinstance(candidates, bool)
+                    or candidates < 1
+                    or candidates > 3
+                ):
+                    report.fail(
+                        "harness.config.json: agents.tournament.candidates "
+                        "must be an integer between 1 and 3"
+                    )
+                efforts = tournament.get("efforts")
+                if efforts is not None:
+                    if not isinstance(efforts, list) or any(
+                        not isinstance(item, str) or item not in VALID_EFFORTS
+                        for item in efforts
+                    ):
+                        report.fail(
+                            "harness.config.json: agents.tournament.efforts "
+                            "must list values from quick, standard, complex"
+                        )
+                profiles = tournament.get("profiles")
+                if profiles is not None:
+                    if (
+                        not isinstance(profiles, list)
+                        or not profiles
+                        or any(
+                            not isinstance(item, str) or not item.strip()
+                            for item in profiles
+                        )
+                    ):
+                        report.fail(
+                            "harness.config.json: agents.tournament.profiles "
+                            "must be a non-empty array of strings"
+                        )
 
     sdd = config.get("sdd")
     if sdd is not None and not isinstance(sdd, dict):
