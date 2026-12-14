@@ -366,9 +366,10 @@ Edit `harness.config.json` in the target project:
 ```
 
 `agents.roles` is optional; each role accepts `tier` (`reasoning`, `coding`,
-`fast`), `model` and `provider`. Native T3 Code/Antigravity orchestration uses
-the tier to pick a model per subagent; omitted settings fall back to the runner
-default.
+`fast`), `provider`, `model` and `options` (a map of provider-specific effort or
+variant flags such as `{"thought_level": "high"}` or `{"variant": "max"}`).
+Native T3 Code/Antigravity orchestration passes those fields directly to
+`delegate_task`; omitted settings fall back to the runner default.
 
 `./init.sh` runs `setup`, validates the harness state and then runs every check.
 `required: false` turns a failure into a warning. A target with an empty

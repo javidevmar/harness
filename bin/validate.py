@@ -22,6 +22,7 @@ import sys
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from harness_lib.test_lock import lock_path, verify_lock
@@ -444,6 +445,24 @@ def validate_config(
                                 f"harness.config.json: agents.roles.{role}.{key} "
                                 "must be a string"
                             )
+                    options = settings.get("options")
+                    if options is not None:
+                        if not isinstance(options, dict):
+                            report.fail(
+                                f"harness.config.json: agents.roles.{role}.options "
+                                "must be an object"
+                            )
+                        else:
+                            for opt_key, opt_val in options.items():
+                                if (
+                                    not isinstance(opt_key, str)
+                                    or not opt_key.strip()
+                                    or not isinstance(opt_val, (str, bool))
+                                ):
+                                    report.fail(
+                                        f"harness.config.json: agents.roles.{role}"
+                                        f".options.{opt_key} must be a string or boolean"
+                                    )
 
     sdd = config.get("sdd")
     if sdd is not None and not isinstance(sdd, dict):

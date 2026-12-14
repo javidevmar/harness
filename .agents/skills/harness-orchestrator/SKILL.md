@@ -30,10 +30,13 @@ code generation matters):
   the same feature, resume the live child via `send_message` instead of paying a
   cold start. Use `workspace: "share"` for isolated parallel worktrees.
 - **T3 Code:** call `orchestrator_capabilities` once, then use `delegate_task`
-  mapping `target.model` / `target.providerInstanceId` to the configured role
-  tier (or user-requested model). Use `isolation: "worktree"` for independent
-  parallel features. Start a fresh `delegate_task` for new reviews; fix tiny
-  findings yourself.
+  reading `agents.roles.<role>` from `harness.config.json`: pass configured
+  `provider` (`target.providerInstanceId`), `model` (`target.model`) and
+  `options` (`target.options`, e.g. `{"thought_level": "high"}` for Antigravity
+  or `{"variant": "max"}` for OpenCode), falling back to `tier` when no exact
+  model is pinned (or honoring any user-requested override). Use
+  `isolation: "worktree"` for independent parallel features. Start a fresh
+  `delegate_task` for new reviews; fix tiny findings yourself.
 - Always communicate contracts through files on disk and collect one-line
   markers (`spec_ready -> ...`, `THIS IS THE TESTS -> ...`,
   `implemented -> ...`, `APPROVED -> ...`). Never let children talk directly

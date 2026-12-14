@@ -777,6 +777,39 @@ def check_efforts(base: Path) -> None:
     set_features(target, [feature(name="bad_effort", effort="invalid")])
     expect(must_fail(validate(target)), "'effort' must be one of")
 
+    # Role options accept string/boolean maps and reject other types.
+    set_features(target, [feature(name="quick_pass", effort="quick")])
+
+    def set_role(role_cfg: dict[str, Any]) -> None:
+        edit_json(
+            target / "harness.config.json",
+            lambda data: data.setdefault("agents", {})
+            .setdefault("roles", {})
+            .__setitem__("implementer", role_cfg),
+        )
+
+    set_role(
+        {
+            "tier": "coding",
+            "provider": "opencode",
+            "model": "opencode-go/deepseek-v4.1-flash",
+            "options": {"variant": "max", "fast": False},
+        }
+    )
+    must_run(validate(target))
+
+    set_role({"tier": "coding", "options": ["max"]})
+    expect(
+        must_fail(validate(target)),
+        "agents.roles.implementer.options must be an object",
+    )
+
+    set_role({"tier": "coding", "options": {"variant": 3}})
+    expect(
+        must_fail(validate(target)),
+        "agents.roles.implementer.options.variant must be a string or boolean",
+    )
+
 
 def check_parallel(base: Path) -> None:
     target = install_target(base, "parallel-link", "generic", "link")
