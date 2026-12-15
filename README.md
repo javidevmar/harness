@@ -268,6 +268,10 @@ when `agents.max_features_in_progress > 1`, each in its own isolated worktree an
 recording `progress/active/<name>.md`. Features of one epic stay strictly
 sequential. All project worktrees live under `~/.agents/worktrees/<repo>/<name>`
 (never in sibling folders) and must be cleaned up immediately once each run ends.
+Optionally enable `agents.tournament` in `harness.config.json` (`candidates: 2–3`,
+`efforts: ["complex"]`) to run parallel coding `implementer` candidates against
+the same locked RED tests and let `reviewer` pick the winner or synthesize the
+best parts.
 
 ## Git and GitHub operations
 

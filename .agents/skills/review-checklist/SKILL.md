@@ -105,3 +105,22 @@ lines; never edit code or tests yourself):
 
 Return exactly one line in chat: `APPROVED -> progress/review_<name>.md` or
 `CHANGES_REQUESTED -> progress/review_<name>.md`.
+
+## Multi-candidate comparison (tournament mode)
+
+When the leader supplies 2–3 passing `implementer` candidate diffs (already
+verified GREEN with intact `test-lock`), compare them in one pass using this
+strict tie-breaker order:
+
+1. **Correctness & `R<n>` coverage** — no subtle spec gaps or brittle hacks.
+2. **Simplicity & Ponytail** — shortest clean diff, lowest complexity, zero
+   unjustified abstractions or redundant code.
+3. **Architecture fit** — cleanest match with `.agents/architecture.md`,
+   `conventions.md`, and `## Slice` boundaries.
+4. **Edge-case resilience** — clear error handling without defensive bloat.
+
+Record a compact comparison table in `progress/review_<name>.md` and return
+either `WINNER: <candidate> -> progress/review_<name>.md` (when one candidate
+clearly wins) or
+`SYNTHESIS: base=<candidate> + take <specific piece> from <other> -> progress/review_<name>.md`
+(when combining one concrete strength materially improves the result).

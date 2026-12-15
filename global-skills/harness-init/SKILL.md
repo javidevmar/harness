@@ -90,13 +90,12 @@ Ask the user to pick one or more:
 - `opencode` — installs `.opencode/{agents,commands}/` (5 roles, 2 commands) + `opencode.json`
 - `generic` — core constitution, skills, and validator only (no runner extras)
 
-### 5. Project identity & optional docs
+### 5. Project identity & optional docs (`--with`)
 - Confirm `--name` (suggest detected folder/package name) and one-line
   `--description`.
-- Multi-select optional `--with` docs:
-  - `data-model` (`.agents/data-model.md`)
-  - `data-sources` (`.agents/data-sources.md`)
-  - None for now
+- Ask **explicitly Yes or No for each optional doc** (never skip silently):
+  - `data-model` (`.agents/data-model.md`) — Yes / No
+  - `data-sources` (`.agents/data-sources.md`) — Yes / No
 
 ### 6. Conflict policy (only if project-owned files like `AGENTS.md` or `.agents/*.md` already exist)
 List the exact colliding files and ask:
@@ -122,21 +121,31 @@ List the exact colliding files and ask:
 ## Phase 3 — Guided Post-Init Configuration (Still Zero Assumptions)
 
 After `harness init` completes, the target has placeholders (`TODO`) and empty
-`checks` (which fails `./init.sh`). Guide the user through each area with
-native questions instead of guessing:
+`checks` (which fails `./init.sh`). Guide the user through **every required and
+optional configuration field** using native structured questions.
 
-1. **Verification checks (`harness.config.json` `checks` and `setup`)**:
+**Mandatory per-field rule for optional fields:** never collapse all optional
+fields into a single "skip optional settings?" shortcut, and never silently
+leave an optional capability off or on by assumption. Ask an explicit **Yes /
+No** (or concrete choice) native question **for each optional field
+individually** (batching independent questions cleanly across calls so the user
+consciously accepts or declines every one):
+
+1. **Verification checks (`harness.config.json` `checks`)**:
    - Present the commands discovered in Phase 0 as multi-select options plus a
      custom option.
    - Ask which commands should run in `./init.sh`, whether each is `required`,
-     and any custom `timeout` or `setup` step.
-2. **Agent role routing & guardrails (`harness.config.json` `agents`)**:
-   - Ask whether to configure per-role `provider` / `model` / `options` in
-     `agents.roles` (`leader`, `spec_author`, `test_generator`, `implementer`,
-     `reviewer`), `max_features_in_progress`, and `protected_paths` (read-only
-     paths guarded by `--check-protected-paths`).
-   - Never copy provider/model settings from another repo unless the user
-     explicitly asks for them.
+     and any custom `timeout`.
+2. **Optional `harness.config.json` fields (explicit Yes / No per field)**:
+   - **`setup`**: Do you want pre-check setup commands before `checks`? (Yes → specify / No)
+   - **`language`**: Keep English (`en`) for project-owned docs or set another language (e.g. `es`)?
+   - **`paths`**: Keep default harness paths (`feature_list.json`, `specs`, `progress`, `.agents`) or customize any?
+   - **`git.protected_branches`**: Add extra protected branches beyond `main`/`master`/`development`? (Yes → list / No)
+   - **`agents.max_features_in_progress`**: Keep `1` (strictly serial) or enable parallel independent features (`> 1`)?
+   - **`agents.protected_paths`**: Protect read-only paths with `--check-protected-paths` (e.g. migrations, infra, lockfiles)? (Yes → list globs / No)
+   - **`agents.roles`**: Pin explicit `provider` / `model` / `options` per role (`leader`, `spec_author`, `test_generator`, `implementer`, `reviewer`) or keep default `tier` routing? Never copy model settings from another repo unless explicitly asked.
+   - **`agents.tournament`**: Enable Best-of-N parallel `implementer` candidates (2–3 coding candidates judged in one pass by `reviewer`)? (Yes → confirm `candidates` `2` or `3`, `efforts`, `profiles` / No)
+   - **`sdd` overrides**: Keep strict SDD defaults (`default: true`, human spec + commit approval) or customize?
 3. **Project-owned documentation**:
    - Ask how the user wants to populate `AGENTS.md`,
      `.agents/{architecture,conventions,style,environment,status}.md`,
@@ -169,7 +178,10 @@ native questions instead of guessing:
 
 - Never run `harness init`, `harness git ... --approved`, or edit repo files
   before the user has answered and confirmed.
-- Never silently pick `vendor` vs `link`, runners, checks, models, or branches.
+- Never silently pick `vendor` vs `link`, runners, checks, models, branches, or
+  any optional field (`--with`, `setup`, `language`, `paths`,
+  `protected_branches`, `max_features_in_progress`, `protected_paths`, `roles`,
+  `tournament`, `sdd`).
 - Never copy `bin/harness`, `bin/harness_lib/`, `docs/`, or `global-skills/`
   into a target repository.
 - Never run raw mutating `git` or `gh` commands instead of

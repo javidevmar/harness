@@ -27,6 +27,12 @@
       "test_generator": {"tier": "coding"},
       "implementer": {"tier": "coding"},
       "reviewer": {"tier": "reasoning"}
+    },
+    "tournament": {
+      "enabled": false,
+      "candidates": 3,
+      "efforts": ["complex"],
+      "profiles": ["minimal", "idiomatic", "defensive"]
     }
   },
   "sdd": {
