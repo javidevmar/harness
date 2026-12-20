@@ -6,8 +6,8 @@ Source file: [`bin/selftest.py`](../../bin/selftest.py)
 
 Offline end-to-end behavioral test suite for the harness source repository. It
 exercises the CLI, installer, validator, test-lock lifecycle, feature_list.json
-merge driver, and deterministic git operations inside isolated temporary
-directories with no network or GitHub API calls.
+merge driver, deterministic git operations, and worktree create/clean behavior
+inside isolated temporary directories with no network or GitHub API calls.
 
 ## Where It Runs
 
@@ -45,6 +45,7 @@ Takes no CLI flags. Runs all scenario functions sequentially inside a single
 | `check_protected_paths(base)` | `--check-protected-paths` fails on modified/untracked files matching `agents.protected_paths` and ignores unrelated paths. |
 | `check_feature_list_merge_driver(base)` | `init`/`sync` write idempotent `.gitattributes` rules (preserving content) and configure local git merge-driver config in git repos while non-git targets still get `.gitattributes`; real `git merge` and `git rebase` of branches appending features, advancing statuses and editing different fields merge cleanly with sorted ids and status precedence; a same-field conflict fails closed without corrupting `<ours>` and git reports a conflict. |
 | `check_git_cli(base)` | Offline bare remote + clone testing `harness git prepare` (including `--prefix chore` producing `chore/sync_harness` and rejecting an invalid `--prefix bad`), `commit` (conventional format, `--create-branch`, protected-branch and duplicate-branch refusals), and `push` (protected-branch refusal, merged-PR branch refusal via offline mock `gh`, open-PR allowance, and `--approved` gate). |
+| `check_worktree_cli(base)` | `validate.py` rejection of `worktree_copy` path escapes; `harness worktree create` under `<root>/<repo>/<name>` copying gitignored `.env`, skipping missing optional paths, and running `setup`; invalid name refusal; `worktree clean --dry-run` listing merged/orphaned worktrees without deleting; fail-closed clean without `--approved`; and `clean --approved` removing clean merged/orphaned worktrees while refusing dirty linked worktrees. |
 
 ## Inputs, Outputs & Exit Codes / Failure Modes
 
@@ -72,3 +73,4 @@ Takes no CLI flags. Runs all scenario functions sequentially inside a single
 - [`bin/harness`](harness.md)
 - [`bin/validate.py`](validate.md)
 - [`bin/harness_lib/git_ops.py`](git_ops.md)
+- [`bin/harness_lib/worktree.py`](worktree.md)

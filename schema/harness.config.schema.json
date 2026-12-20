@@ -80,6 +80,14 @@
         ]
       }
     },
+    "worktree_copy": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"
+      }
+    },
     "checks": {
       "type": "array",
       "items": {

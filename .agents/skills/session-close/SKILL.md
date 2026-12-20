@@ -34,10 +34,13 @@ Before modifying `feature_list.json` or `progress/`, verify:
    `progress/active/<name>.md` (if present). The spec folder and history entry
    are the durable record; `validate.py` rejects leftovers on `done` features.
 5. **Reset live state & verify clean worktrees**: in single-feature mode, reset
-   `progress/current.md` to its clean template and next-step line. Check
-   `git worktree list` (read-only) and clean up any finished isolated worktree
-   (under `~/.agents/worktrees/<repo>/` or host-managed workspaces) spawned
-   during the run so no stale worktree remains in the repository.
+   `progress/current.md` to its clean template and next-step line. Inspect
+   `harness worktree clean --dry-run --target .` (or `git worktree list`,
+   read-only) and clean finished isolated worktrees (`~/.agents/worktrees/<repo>/`
+   or host-managed workspaces) with `harness worktree clean --approved --target
+   .` once their branch is merged and the tree is clean. Dirty worktrees are
+   refused; integrate or discard their changes first so no stale worktree
+   remains in the repository.
 6. **Atomic commit (only with explicit commit approval)**:
    ```bash
    harness git commit [--create-branch feature/<name>] --message "<conventional>" --files <paths...> --approved

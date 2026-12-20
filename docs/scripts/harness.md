@@ -29,6 +29,10 @@ harness test-lock create <feature> --files F [F ...] [--deleted D ...] [--target
 harness test-lock verify <feature> [--target DIR]
 harness merge-driver feature-list <base> <ours> <theirs>
 harness git <prepare|commit|push|pr|sync-stack> ... --approved [--json]
+harness worktree create <name> [--base REF] [--branch BRANCH] \
+                         [--target DIR] [--root DIR] [--skip-setup] [--json]
+harness worktree clean [--target DIR] [--root DIR] [--dry-run] \
+                       [--approved] [--json]
 ```
 
 What `bin/harness` itself does before calling `main()`:
@@ -59,4 +63,5 @@ What `bin/harness` itself does before calling `main()`:
 - [CLI Overview & End-to-End Flow](../README.md)
 - [`bin/harness_lib/cli.py`](cli.md)
 - [`bin/harness_lib/merge_driver.py`](merge_driver.md)
+- [`bin/harness_lib/worktree.py`](worktree.md)
 - [`bin/harness_lib/__init__.py`](harness_lib_init.md)
