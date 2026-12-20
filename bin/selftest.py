@@ -1809,6 +1809,160 @@ def check_git_cli(base: Path) -> None:
     assert open_push.returncode == 0, open_push.stdout + open_push.stderr
 
 
+def check_git_pr_parent_guard(base: Path) -> None:
+    repo = base / "pr-guard-repo"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.name", "Harness Test")
+    git(repo, "config", "user.email", "test@example.invalid")
+    (repo / "README.md").write_text("base\n", encoding="utf-8")
+    write_json(
+        repo / "feature_list.json",
+        {
+            "features": [
+                feature(id=1, name="parent", status="pending"),
+                feature(id=2, name="child", status="pending"),
+            ]
+        },
+    )
+    git(repo, "add", "README.md", "feature_list.json")
+    git(repo, "commit", "-m", "chore: init")
+
+    git(repo, "checkout", "-b", "feature/parent")
+    (repo / "parent.txt").write_text("parent\n", encoding="utf-8")
+    write_json(
+        repo / "feature_list.json",
+        {
+            "features": [
+                feature(id=1, name="parent", status="in_progress"),
+                feature(id=2, name="child", status="pending"),
+            ]
+        },
+    )
+    git(repo, "add", "parent.txt", "feature_list.json")
+    git(repo, "commit", "-m", "feat: parent work")
+
+    git(repo, "checkout", "-b", "feature/child")
+    (repo / "child.txt").write_text("child\n", encoding="utf-8")
+    git(repo, "add", "child.txt")
+    git(repo, "commit", "-m", "feat: child work")
+
+    body = base / "pr-guard-body.md"
+    body.write_text("PR body\n", encoding="utf-8")
+
+    fake_bin = base / "fake-gh-parent-bin"
+    fake_bin.mkdir()
+    fake_gh = fake_bin / "gh"
+    fake_gh.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "args = sys.argv[1:]\n"
+        "if 'pr' in args and 'list' in args:\n"
+        "    head = args[args.index('--head') + 1] if '--head' in args else ''\n"
+        "    open_heads = [h for h in os.environ.get('FAKE_GH_OPEN_HEADS', '').split(',') if h]\n"
+        "    if head in open_heads:\n"
+        "        print(json.dumps([{'number': 3, 'url': 'https://example.invalid/pr/3'}]))\n"
+        "    else:\n"
+        "        print('[]')\n"
+        "    sys.exit(0)\n"
+        "if 'pr' in args and 'view' in args:\n"
+        "    print(json.dumps({'state': 'OPEN', "
+        "'baseRefName': os.environ.get('FAKE_GH_BASE', ''), "
+        "'headRefName': 'feature/child', "
+        "'url': 'https://example.invalid/pr/4', "
+        "'title': 'feat: child'}))\n"
+        "    sys.exit(0)\n"
+        "sys.exit(0)\n",
+        encoding="utf-8",
+    )
+    fake_gh.chmod(0o755)
+    base_env = {
+        **os.environ,
+        "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+    }
+    command = [
+        PYTHON,
+        HARNESS,
+        "git",
+        "pr",
+        "--title",
+        "feat: child",
+        "--body-file",
+        body,
+        "--target",
+        repo,
+        "--approved",
+        "--json",
+    ]
+
+    def pr(
+        *extra: Any, open_heads: str = "", gh_base: str = "main"
+    ) -> subprocess.CompletedProcess[str]:
+        return run(
+            [*command, *extra],
+            env={
+                **base_env,
+                "FAKE_GH_OPEN_HEADS": open_heads,
+                "FAKE_GH_BASE": gh_base,
+            },
+        )
+
+    in_progress = pr("--base", "feature/parent", open_heads="feature/parent")
+    assert in_progress.returncode != 0, output(in_progress)
+    expect(in_progress, "parent feature 'parent' is not done")
+    expect(in_progress, "in_progress")
+
+    git(repo, "checkout", "feature/parent")
+    write_json(
+        repo / "feature_list.json",
+        {
+            "features": [
+                feature(id=1, name="parent", status="done"),
+                feature(id=2, name="child", status="pending"),
+            ]
+        },
+    )
+    (repo / "progress").mkdir()
+    (repo / "progress/impl_parent.md").write_text("handoff\n", encoding="utf-8")
+    git(repo, "add", "feature_list.json", "progress/impl_parent.md")
+    git(repo, "commit", "-m", "chore: mark parent done")
+    git(repo, "checkout", "feature/child")
+    git(repo, "rebase", "feature/parent")
+    leftover = pr("--base", "feature/parent", open_heads="feature/parent")
+    assert leftover.returncode != 0, output(leftover)
+    expect(leftover, "leftover progress artifact")
+    expect(leftover, "progress/impl_parent.md")
+
+    git(repo, "checkout", "feature/parent")
+    git(repo, "rm", "progress/impl_parent.md")
+    git(repo, "commit", "-m", "chore: clean parent artifacts")
+    git(repo, "checkout", "feature/child")
+    git(repo, "rebase", "feature/parent")
+    trunk_base = pr("--base", "main", open_heads="feature/parent")
+    assert trunk_base.returncode != 0, output(trunk_base)
+    expect(
+        trunk_base,
+        "branch contains unmerged commits from 'feature/parent'; "
+        "target 'feature/parent' as --base or use --stack",
+    )
+
+    no_pr = pr("--base", "feature/parent", open_heads="")
+    assert no_pr.returncode != 0, output(no_pr)
+    expect(no_pr, "parent branch 'feature/parent' has no open PR")
+
+    succeeded = pr(
+        "--base",
+        "feature/parent",
+        open_heads="feature/parent",
+        gh_base="feature/parent",
+    )
+    assert succeeded.returncode == 0, output(succeeded)
+    payload = json.loads(succeeded.stdout)
+    assert payload["status"] == "OK", payload
+    assert payload["base"] == "feature/parent", payload
+    assert payload["head"] == "feature/child", payload
+
+
 def check_git_sync_main(base: Path) -> None:
     seed = base / "sync-main-seed"
     seed.mkdir()
@@ -2670,6 +2824,7 @@ def main() -> int:
         ("protected paths", check_protected_paths),
         ("feature_list merge driver", check_feature_list_merge_driver),
         ("deterministic git CLI", check_git_cli),
+        ("git pr parent guard", check_git_pr_parent_guard),
         ("git sync-main CLI", check_git_sync_main),
         ("worktree CLI", check_worktree_cli),
         ("doctor hygiene warnings", check_doctor_hygiene),
@@ -2687,8 +2842,9 @@ def main() -> int:
         "generic/combined installs + docs exclusion + sync + vendor sync "
         "git-state warnings + recovery + strict gate + test-lock lifecycle + "
         "preflight CLI + SDD invariants + effort lanes + parallel progress + protected paths + "
-        "feature_list merge driver + deterministic git CLI + git sync-main CLI + "
-        "worktree CLI + doctor hygiene warnings + external feature sources)"
+        "feature_list merge driver + deterministic git CLI + git pr parent guard + "
+        "git sync-main CLI + worktree CLI + doctor hygiene warnings + "
+        "external feature sources)"
     )
     return 0
 

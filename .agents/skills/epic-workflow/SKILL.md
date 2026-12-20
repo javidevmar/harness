@@ -62,9 +62,16 @@ harness git sync-main [--remote <r>] [--branch <b>] --approved
   `git.protected_branches`).
 - **`pr`**: validates the conventional title, opens one PR per feature (never an
   aggregate epic PR) and verifies remote `state`, `baseRefName`, `headRefName`
-  and `url`. Include in the body file: epic identifier, ordered feature chain and
-  PR links (unpublished marked pending), spec path, verification output and
-  limitations.
+  and `url`. Before opening (non-stack or `--stack`), it detects local unmerged
+  `feature/<parent>` branches that are ancestors of `HEAD` and fails closed
+  unless each parent is `done` in its `feature_list.json` with no leftover
+  `progress/` artifacts (`spec_`/`tests_`/`impl_`/`review_<parent>.md`,
+  `tests_<parent>.lock.json`, `active/<parent>.md`). Without `--stack`, a trunk
+  `--base` (`main`/`master`/`development`) fails while an unmerged parent exists
+  (target the parent branch or use `--stack`), and targeting an unmerged parent
+  `feature/<parent>` as `--base` also requires that parent to have an open PR.
+  Include in the body file: epic identifier, ordered feature chain and PR links
+  (unpublished marked pending), spec path, verification output and limitations.
 - **`sync-stack`**: rewrites published stack branches, so run only with explicit
   user authorization for that exact action. It aborts with `KO` on conflicts or
   divergence; never auto-resolve or force-push.

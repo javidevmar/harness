@@ -477,6 +477,194 @@ def git_push(
     return _ok(remote=remote, branch=branch, stack=stack)
 
 
+def _is_ancestor(target: Path, ancestor: str, descendant: str) -> bool:
+    return (
+        _git(
+            target, "merge-base", "--is-ancestor", ancestor, descendant
+        ).returncode
+        == 0
+    )
+
+
+def _trunk_branches(target: Path) -> list[str]:
+    return [name for name in DEFAULT_BRANCHES if _local_branch(target, name)]
+
+
+def _nearest_unmerged_parent_features(
+    target: Path, branch: str
+) -> list[tuple[str, str]]:
+    """Return nearest local `feature/<parent>` ancestors of HEAD outside trunk."""
+    refs = _git(
+        target, "for-each-ref", "--format=%(refname:short)", "refs/heads/feature/"
+    )
+    if refs.returncode != 0:
+        return []
+    trunk = _trunk_branches(target)
+    candidates: list[tuple[str, str, int]] = []
+    for ref in _out(refs).splitlines():
+        ref = ref.strip()
+        if not ref or ref == branch:
+            continue
+        parent = ref.removeprefix("feature/")
+        if not parent or "/" in parent:
+            continue
+        if not _is_ancestor(target, ref, "HEAD"):
+            continue
+        if any(_is_ancestor(target, ref, trunk_ref) for trunk_ref in trunk):
+            continue
+        count = _git(target, "rev-list", "--count", f"{ref}..HEAD")
+        try:
+            distance = int(_out(count)) if count.returncode == 0 else 0
+        except ValueError:
+            distance = 0
+        candidates.append((parent, ref, distance))
+    if not candidates:
+        return []
+    nearest_distance = min(item[2] for item in candidates)
+    nearest = [
+        (parent, ref)
+        for parent, ref, distance in candidates
+        if distance == nearest_distance
+    ]
+    nearest.sort(key=lambda item: item[0])
+    return nearest
+
+
+def _configured_paths(target: Path) -> tuple[str, str]:
+    config = _read_config(target)
+    paths = config.get("paths") if isinstance(config.get("paths"), dict) else {}
+    feature_list = paths.get("feature_list")
+    progress = paths.get("progress")
+    feature_list = (
+        feature_list.strip("/")
+        if isinstance(feature_list, str) and feature_list.strip("/")
+        else "feature_list.json"
+    )
+    progress = (
+        progress.strip("/")
+        if isinstance(progress, str) and progress.strip("/")
+        else "progress"
+    )
+    return feature_list, progress
+
+
+def _parent_done_error(
+    target: Path, parent: str, ref: str, feature_list_path: str
+) -> str | None:
+    shown = _git(target, "show", f"{ref}:{feature_list_path}")
+    if shown.returncode != 0:
+        return None
+    try:
+        document = json.loads(shown.stdout)
+    except json.JSONDecodeError:
+        return f"parent branch '{ref}' has unreadable {feature_list_path}"
+    if isinstance(document, dict):
+        entries = document.get("features")
+    else:
+        entries = document
+    if not isinstance(entries, list):
+        return f"parent branch '{ref}' has invalid {feature_list_path}"
+    entry = next(
+        (
+            item
+            for item in entries
+            if isinstance(item, dict) and item.get("name") == parent
+        ),
+        None,
+    )
+    if entry is None:
+        return f"parent feature '{parent}' is not listed in {feature_list_path}"
+    status = entry.get("status")
+    if status != "done":
+        return (
+            f"parent feature '{parent}' is not done "
+            f"(status: '{status}')"
+        )
+    return None
+
+
+def _parent_artifacts_error(
+    target: Path, parent: str, ref: str, progress_path: str
+) -> str | None:
+    listed = _git(
+        target, "ls-tree", "-r", "--name-only", ref, "--", f"{progress_path}/"
+    )
+    if listed.returncode != 0:
+        return None
+    names = set(line.strip() for line in _out(listed).splitlines() if line.strip())
+    artifacts = (
+        f"{progress_path}/spec_{parent}.md",
+        f"{progress_path}/tests_{parent}.md",
+        f"{progress_path}/impl_{parent}.md",
+        f"{progress_path}/review_{parent}.md",
+        f"{progress_path}/tests_{parent}.lock.json",
+        f"{progress_path}/active/{parent}.md",
+    )
+    for artifact in artifacts:
+        if artifact in names:
+            return (
+                f"parent branch '{ref}' has leftover progress artifact "
+                f"'{artifact}'"
+            )
+    return None
+
+
+def _has_open_pr(target: Path, branch: str) -> bool:
+    listed = _run(
+        [
+            "gh",
+            "pr",
+            "list",
+            "--head",
+            branch,
+            "--state",
+            "open",
+            "--json",
+            "number,url",
+        ],
+        target,
+    )
+    if listed.returncode != 0:
+        return False
+    try:
+        prs = json.loads(listed.stdout or "[]")
+    except json.JSONDecodeError:
+        return False
+    return isinstance(prs, list) and any(isinstance(pr, dict) for pr in prs)
+
+
+def _parent_feature_guard_error(
+    target: Path, branch: str, base: str | None, stack: bool
+) -> str | None:
+    parents = _nearest_unmerged_parent_features(target, branch)
+    if not parents:
+        return None
+    feature_list_path, progress_path = _configured_paths(target)
+    for parent, ref in parents:
+        error = _parent_done_error(target, parent, ref, feature_list_path)
+        if error:
+            return error
+        error = _parent_artifacts_error(target, parent, ref, progress_path)
+        if error:
+            return error
+    if stack:
+        return None
+    trunk = set(DEFAULT_BRANCHES)
+    if base in trunk:
+        parent_branch = parents[0][1]
+        return (
+            f"branch contains unmerged commits from '{parent_branch}'; "
+            f"target '{parent_branch}' as --base or use --stack"
+        )
+    for _, parent_branch in parents:
+        if base == parent_branch and not _has_open_pr(target, parent_branch):
+            return (
+                f"parent branch '{parent_branch}' has no open PR; "
+                "open the parent PR before opening a stacked PR"
+            )
+    return None
+
+
 def git_pr(
     target: Path,
     *,
@@ -506,6 +694,11 @@ def git_pr(
     branch = _out(_git(target, "branch", "--show-current"))
     if not branch:
         return _ko("no current branch (detached HEAD)")
+    if not stack and not base:
+        return _ko("--base is required without --stack")
+    parent_error = _parent_feature_guard_error(target, branch, base, stack)
+    if parent_error:
+        return _ko(parent_error)
 
     if stack:
         if not remote:
@@ -543,15 +736,13 @@ def git_pr(
         if edit.returncode != 0:
             return _ko(f"gh pr edit failed: {_detail(edit)}")
     else:
-        if not base:
-            return _ko("--base is required without --stack")
         create = _run(
             [
                 "gh",
                 "pr",
                 "create",
                 "--base",
-                base,
+                base or "",
                 "--head",
                 branch,
                 "--title",
