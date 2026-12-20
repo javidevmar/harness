@@ -22,7 +22,7 @@ queue invariants, test locks, bitácora files, and optionally runs project
 ## CLI / Entry Points & Flags
 
 ```bash
-python3 bin/validate.py [ROOT] [--run-checks] [--strict] [--check-protected-paths]
+python3 bin/validate.py [ROOT] [--run-checks] [--strict] [--check-protected-paths] [--doctor-checks]
 ```
 
 | Argument / Flag | Default | Description |
@@ -31,6 +31,7 @@ python3 bin/validate.py [ROOT] [--run-checks] [--strict] [--check-protected-path
 | `--run-checks` | `false` | Runs `setup` commands before validation and `checks` after validation. Also makes an empty `checks` array a failure instead of a warning. |
 | `--strict` | `false` | Turns any `[WARN]` into a failure at the end of the run. |
 | `--check-protected-paths` | `false` | Runs `git status --porcelain -uall` and fails if any modified/untracked file matches `agents.protected_paths`. |
+| `--doctor-checks` | `false` | Opt-in diagnostic hygiene checks (always passed by `harness doctor`; not used by `init.sh --strict`): warns on the template placeholder in `.agents/checkpoints-project.md`, linked git worktrees outside `$HARNESS_WORKTREES_ROOT/<repo>/` (default `~/.agents/worktrees`) or missing/prunable or already merged into the default branch (`development`/`main`/`master`), invalid `agents.roles.*.options.thought_level` (`low`, `medium`, `high`, `xhigh`, `minimal`) or empty/non-string `variant`, and `thought_level` drift against `.agents/specs-project.md`. |
 
 ### Key Functions
 
@@ -49,13 +50,17 @@ python3 bin/validate.py [ROOT] [--run-checks] [--strict] [--check-protected-path
 | `validate_opencode(root, report)` | Checks `opencode.json` is valid JSON and warns if `default_agent` is not `"leader"`. |
 | `validate_feature_list(root, config, report)` | Validates queue schema, unique positive IDs and `snake_case` names, valid statuses, `max_features_in_progress`, `effort` lanes (`quick` forbids `sdd: true` and requires `acceptance`), `in_progress` test locks, `done` transient-artifact cleanup, and SDD spec invariants (`requirements.md` `## R<n>` + `MUST`, `design.md` `## Slice` with `entry point`/`layers`/`demo`/`enabler`, `tasks.md` `T<n>` + all checked at `done`, and `tests.md` covering every `R<n>`). |
 | `validate_progress(root, config, report)` | Ensures `current.md` and `history.md` are non-empty, warns if `current.md` lacks `Feature in progress`, and checks `progress/active/*.md` are non-empty when `max_features_in_progress > 1`. |
+| `check_doctor_hygiene(root, config, report)` | Opt-in `--doctor-checks` warnings: placeholder `.agents/checkpoints-project.md`, linked worktrees via `git worktree list --porcelain` that are misplaced outside `<worktrees_root>/<repo_name>/`, missing/prunable, or branch-merged into the default branch, invalid/empty `agents.roles` `thought_level`/`variant` options, and `thought_level` drift versus `.agents/specs-project.md`. |
 | `matches_protected(path, pattern)` / `check_protected_paths(root, config, report)` | Matches `git status` paths against `agents.protected_paths` globs (including `dir/**` prefix matching). |
 
 ## Inputs, Outputs & Exit Codes / Failure Modes
 
 - **Inputs**: `harness.config.json`, repository filesystem state, `.harness/VENDOR`
-  (vendor mode), `feature_list.json`, `specs/`, `progress/`, and `git status`
-  (when `--check-protected-paths` is passed).
+  (vendor mode), `feature_list.json`, `specs/`, `progress/`, `git status`
+  (when `--check-protected-paths` is passed), and with `--doctor-checks`:
+  `.agents/checkpoints-project.md`, `.agents/specs-project.md`,
+  `HARNESS_WORKTREES_ROOT` (default `~/.agents/worktrees`), and
+  `git worktree list --porcelain` / `git merge-base`.
 - **Output format**: Sectioned report with ANSI colors on TTYs (disabled when
   `NO_COLOR` is set) using prefixes:
   - `[OK]` — check passed
@@ -77,7 +82,8 @@ python3 bin/validate.py [ROOT] [--run-checks] [--strict] [--check-protected-path
 - **Called by**: `init.sh`, `harness doctor` (`harness_lib/cli.py`), and
   `bin/selftest.py` (both as a subprocess and via `from validate import referenced_requirements`).
 - **Calls**: `bash -c` (for configured `setup`/`checks`), `git status` (for
-  `--check-protected-paths`). Uses Python stdlib only.
+  `--check-protected-paths`), and `git worktree list` / `git merge-base` /
+  `git show-ref` (for `--doctor-checks`). Uses Python stdlib only.
 
 ## Related Docs
 

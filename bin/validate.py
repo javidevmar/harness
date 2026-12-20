@@ -109,6 +109,11 @@ VALID_ROLES = {
 }
 VALID_TIERS = {"reasoning", "coding", "fast"}
 VALID_EFFORTS = {"quick", "standard", "complex"}
+VALID_THOUGHT_LEVELS = {"low", "medium", "high", "xhigh", "minimal"}
+CHECKPOINT_PLACEHOLDER = "(Add the first project-specific review checkpoint here.)"
+THOUGHT_LEVEL_DOC_RE = re.compile(
+    r"[\"'`]?thought_level[\"'`]?\s*[:=]\s*[\"'`]?([A-Za-z0-9_-]+)"
+)
 
 
 def referenced_requirements(text: str) -> set[int]:
@@ -903,6 +908,199 @@ def validate_progress(root: Path, config: dict[str, Any], report: Report) -> Non
                     )
 
 
+def _worktree_entries(root: Path) -> tuple[list[dict[str, str]], bool]:
+    listed = subprocess.run(
+        ["git", "worktree", "list", "--porcelain"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if listed.returncode != 0:
+        return [], False
+    entries: list[dict[str, str]] = []
+    current: dict[str, str] = {}
+    for raw in (listed.stdout or "").splitlines():
+        line = raw.rstrip()
+        if not line:
+            if current:
+                entries.append(current)
+                current = {}
+            continue
+        key, _, value = line.partition(" ")
+        current[key] = value
+    if current:
+        entries.append(current)
+    return entries, True
+
+
+def _local_branch_exists(root: Path, branch: str) -> bool:
+    result = subprocess.run(
+        ["git", "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+    )
+    return result.returncode == 0
+
+
+def check_doctor_hygiene(
+    root: Path, config: dict[str, Any], report: Report
+) -> None:
+    """Opt-in diagnostic checks emitted by `harness doctor` as warnings."""
+    placeholder_path = root / ".agents" / "checkpoints-project.md"
+    if placeholder_path.is_file():
+        try:
+            placeholder_text = placeholder_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            report.warn(f".agents/checkpoints-project.md is unreadable: {exc}")
+        else:
+            if CHECKPOINT_PLACEHOLDER in placeholder_text:
+                report.warn(
+                    ".agents/checkpoints-project.md still contains the template "
+                    "placeholder; add project-specific review checkpoints"
+                )
+            else:
+                report.ok("checkpoints-project.md has project-specific content")
+
+    entries, is_git = _worktree_entries(root)
+    if not is_git:
+        report.ok("worktree hygiene check skipped (not a git repository)")
+    else:
+        worktrees_root = Path(
+            os.environ.get("HARNESS_WORKTREES_ROOT") or "~/.agents/worktrees"
+        ).expanduser().resolve()
+        toplevel = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=root,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        repo_name = (
+            Path(toplevel.stdout.strip()).name
+            if toplevel.returncode == 0 and toplevel.stdout.strip()
+            else root.name
+        )
+        expected_parent = worktrees_root / repo_name
+        default_branch = next(
+            (
+                candidate
+                for candidate in ("development", "main", "master")
+                if _local_branch_exists(root, candidate)
+            ),
+            None,
+        )
+        issues = 0
+        linked = 0
+        for index, entry in enumerate(entries):
+            if index == 0 or "bare" in entry:
+                continue
+            raw_path = entry.get("worktree")
+            if not raw_path:
+                continue
+            linked += 1
+            path = Path(raw_path).expanduser()
+            resolved = path.resolve(strict=False)
+            branch_ref = entry.get("branch", "")
+            branch = (
+                branch_ref.removeprefix("refs/heads/")
+                if branch_ref.startswith("refs/heads/")
+                else None
+            )
+            label = f"linked worktree {resolved}" + (
+                f" (branch {branch})" if branch else ""
+            )
+            try:
+                resolved.relative_to(expected_parent)
+                misplaced = False
+            except ValueError:
+                misplaced = True
+            if misplaced:
+                report.warn(
+                    f"{label} is misplaced outside {expected_parent}"
+                )
+                issues += 1
+            if "prunable" in entry or not path.exists():
+                report.warn(f"{label} is orphaned or prunable on disk")
+                issues += 1
+            if branch and default_branch:
+                merged = subprocess.run(
+                    [
+                        "git",
+                        "merge-base",
+                        "--is-ancestor",
+                        branch,
+                        default_branch,
+                    ],
+                    cwd=root,
+                    check=False,
+                    capture_output=True,
+                )
+                if merged.returncode == 0:
+                    report.warn(
+                        f"{label} branch is already merged into default "
+                        f"branch '{default_branch}'"
+                    )
+                    issues += 1
+        if issues == 0:
+            report.ok(
+                "no misplaced, orphaned or merged linked worktrees"
+                if linked
+                else "no linked worktrees"
+            )
+
+    agents = config.get("agents") if isinstance(config.get("agents"), dict) else {}
+    roles = agents.get("roles") if isinstance(agents.get("roles"), dict) else {}
+    configured_levels: set[str] = set()
+    role_issues = 0
+    for role in sorted(roles):
+        settings = roles[role]
+        if not isinstance(settings, dict):
+            continue
+        options = settings.get("options")
+        if not isinstance(options, dict):
+            continue
+        if "thought_level" in options:
+            level = options["thought_level"]
+            if isinstance(level, str) and level:
+                configured_levels.add(level)
+            if not isinstance(level, str) or level not in VALID_THOUGHT_LEVELS:
+                report.warn(
+                    f"harness.config.json: agents.roles.{role}.options."
+                    f"thought_level {level!r} is invalid; expected one of: "
+                    f"{', '.join(sorted(VALID_THOUGHT_LEVELS))}"
+                )
+                role_issues += 1
+        if "variant" in options:
+            variant = options["variant"]
+            if not isinstance(variant, str) or not variant.strip():
+                report.warn(
+                    f"harness.config.json: agents.roles.{role}.options.variant "
+                    "must be a non-empty string"
+                )
+                role_issues += 1
+
+    doc_path = root / ".agents" / "specs-project.md"
+    if doc_path.is_file():
+        try:
+            doc_text = doc_path.read_text(encoding="utf-8")
+        except OSError:
+            doc_text = ""
+        documented = sorted(set(THOUGHT_LEVEL_DOC_RE.findall(doc_text)))
+        drift = [value for value in documented if value not in configured_levels]
+        if drift:
+            configured_label = ", ".join(sorted(configured_levels)) or "(none)"
+            report.warn(
+                ".agents/specs-project.md documents thought_level "
+                f"{', '.join(drift)} but harness.config.json agents.roles "
+                f"configures: {configured_label}"
+            )
+            role_issues += 1
+    if role_issues == 0:
+        report.ok("agents.roles options and specs-project.md thought_level consistent")
+
+
 def matches_protected(path: str, pattern: str) -> bool:
     if fnmatch.fnmatchcase(path, pattern):
         return True
@@ -980,6 +1178,11 @@ def main() -> int:
         action="store_true",
         help="fail when the working tree modifies agents.protected_paths",
     )
+    parser.add_argument(
+        "--doctor-checks",
+        action="store_true",
+        help="emit opt-in diagnostic hygiene warnings (used by harness doctor)",
+    )
     args = parser.parse_args()
 
     root = Path(args.root).expanduser().resolve()
@@ -1030,6 +1233,10 @@ def main() -> int:
     if args.check_protected_paths:
         report.section("Protected paths")
         check_protected_paths(root, config, report)
+
+    if args.doctor_checks:
+        report.section("Doctor")
+        check_doctor_hygiene(root, config, report)
 
     report.section("Feature queue")
     if queue_enabled(config):
