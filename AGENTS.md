@@ -125,8 +125,12 @@ leaves review to the user.
 3. In a target: set `done`, append a compact history entry and delete
    `progress/{spec,tests,impl,review}_<name>.md`,
    `progress/tests_<name>.lock.json` and `progress/active/<name>.md`.
-4. Commit atomically through `bin/harness git commit ... --approved` — **only
-   with explicit user approval**.
+4. Commit through `bin/harness git commit ... --approved` — **only with
+   explicit user approval** — as one atomic commit or N layered atomic commits
+   for multi-layer/large changes (see
+   [session-close](.agents/skills/session-close/SKILL.md)). Applies equally to
+   non-feature branches (`refactor/*`, `chore/*`, `fix/*`, `docs/*`); never
+   bypass with raw `git commit`.
 5. No temporary files, debug prints, locks, orphaned worktrees or context-free TODOs.
 
 ## 7. If you are blocked

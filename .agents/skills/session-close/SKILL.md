@@ -1,6 +1,6 @@
 ---
 name: session-close
-description: "Close a reviewed feature or end a work session cleanly by verifying ./init.sh, updating feature_list.json to done, writing a compact history entry, deleting transient progress and test-lock artifacts, and creating the approved atomic commit. Use whenever closing a feature, finishing a session, cleaning up progress files, or committing reviewed changes—even if the user only says 'close this out', 'mark it done', 'wrap up the session', or 'commit the feature'."
+description: "Close a reviewed feature or end a work session cleanly by verifying ./init.sh, updating feature_list.json to done, writing a compact history entry, deleting transient progress and test-lock artifacts, and creating the approved atomic commit or layered commits. Use whenever closing a feature, finishing a session, cleaning up progress files, or committing reviewed changes—even if the user only says 'close this out', 'mark it done', 'wrap up the session', or 'commit the feature'."
 ---
 
 # Session close
@@ -41,12 +41,24 @@ Before modifying `feature_list.json` or `progress/`, verify:
    .` once their branch is merged and the tree is clean. Dirty worktrees are
    refused; integrate or discard their changes first so no stale worktree
    remains in the repository.
-6. **Atomic commit (only with explicit commit approval)**:
+6. **Approved commit(s) (only with explicit commit approval)**:
    ```bash
    harness git commit [--create-branch feature/<name>] --message "<conventional>" \
      (--files <paths...> | --files-from-stdin | --staged | --all-tracked) \
      --approved
    ```
+   **Multi-commit layered splits are allowed** when the feature spans multiple
+   architectural layers or exceeds ~15 files: split the change into N atomic
+   commits grouped by layer (e.g. DB/migrations, BFF/API, UI, docs+close),
+   each committed through the command above after explicit user approval.
+   Keep the close commit (`feature_list.json`, history, artifact deletions)
+   last; do not bundle a large multi-layer feature into one monolithic commit
+   unless the user asks for it.
+
+   **Branches:** `harness git commit ... --approved` applies equally to
+   non-feature branches (`refactor/*`, `chore/*`, `fix/*`, `docs/*`, etc.).
+   Never bypass it with raw `git add && git commit`, on any branch.
+
    Use `--create-branch` when reviewed edits sit on a base branch and need a
    new local feature branch from `HEAD` before committing. Use exactly one
    staging mode: `--files` for explicit paths, `--files-from-stdin` to read
@@ -56,6 +68,6 @@ Before modifying `feature_list.json` or `progress/`, verify:
    brackets or glob characters in `zsh` (e.g.
    `--files 'web/app/elecciones/[id]/page.tsx'`) or pass them via
    `--files-from-stdin`; an unquoted `[id]` triggers a `zsh` `no matches found`
-   error. Require `OK`. If it returns `KO`, restore `feature_list.json` and
-   the removed artifacts rather than leaving a half-closed state. Never push
-   without separate explicit approval.
+   error. Require `OK` for every commit. If one returns `KO`, restore
+   `feature_list.json` and the removed artifacts rather than leaving a
+   half-closed state. Never push without separate explicit approval.
