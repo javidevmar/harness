@@ -16,6 +16,11 @@ Read `AGENTS.md`, `.agents/specs.md`, the topic docs from the router and any
 `-project.md` siblings first so the spec matches real repo boundaries instead of
 inventing conventions. Inherited harness files are read-only in targets.
 
+If `harness.config.json` configures a non-`repo` `feature_source`, the leader
+refreshes the local queue with `harness features pull [--target DIR]` before
+authoring or selecting the next feature; status updates are pushed back only
+with `harness features push --approved` after explicit user approval.
+
 ## requirements.md — strict EARS
 
 Write numbered requirements (`## R1`, `## R2`, ...) using one of the five EARS

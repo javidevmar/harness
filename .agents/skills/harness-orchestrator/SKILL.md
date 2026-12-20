@@ -161,3 +161,8 @@ implementation or synthesize across winners. Keep `candidates <= 3` (never > 3;
 - Run all git/GitHub mutations through the machine-installed `harness git ... --approved`
   (`bin/harness` in the source repo) only after explicit user permission for
   that exact operation. Follow `epic-workflow` and `session-close`.
+- When `harness.config.json` sets a non-`repo` `feature_source` (Obsidian
+  Kanban, Notion or Jira), run `harness features pull --target <repo>` before
+  selecting the next feature so `feature_list.json` reflects the external queue;
+  write local statuses back with `harness features push --approved` (or
+  `--dry-run` to preview) only after explicit user approval.
