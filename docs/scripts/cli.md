@@ -6,7 +6,8 @@ Source file: [`bin/harness_lib/cli.py`](../../bin/harness_lib/cli.py)
 
 Defines the `argparse` command tree and top-level command handlers for
 `harness`: `init`, `sync`, `doctor`, `test-lock`, `merge-driver`, the `git`
-subcommand group, and the `worktree` subcommand group.
+subcommand group, the `worktree` subcommand group, and the `features`
+subcommand group.
 
 ## Where It Runs
 
@@ -109,6 +110,17 @@ harness worktree clean [--target DIR] [--root DIR] [--dry-run] \
                        [--approved] [--json]
 ```
 
+### `harness features`
+
+Registered by calling `feature_sources.register(sub)` (see
+[`feature_sources.md`](feature_sources.md)). Exposes:
+
+```bash
+harness features pull [--target DIR] [--dry-run] [--json]
+harness features push [--target DIR] [--feature NAME] [--dry-run] \
+                      [--approved] [--json]
+```
+
 ### Internal Helpers
 
 - `_require_source_checkout(command)` — Ensures `TEMPLATES` exists so `init`
@@ -137,8 +149,8 @@ harness worktree clean [--target DIR] [--root DIR] [--dry-run] \
 
 - **Called by**: `bin/harness`.
 - **Calls**: `constants.py`, `install.py`, `test_lock.py`, `git_ops.py`,
-  `merge_driver.py`, `worktree.py`, and `validate.py` (via `subprocess.run` in
-  `cmd_doctor`).
+  `merge_driver.py`, `worktree.py`, `feature_sources.py`, and `validate.py`
+  (via `subprocess.run` in `cmd_doctor`).
 
 ## Related Docs
 
@@ -149,3 +161,4 @@ harness worktree clean [--target DIR] [--root DIR] [--dry-run] \
 - [`bin/harness_lib/git_ops.py`](git_ops.md)
 - [`bin/harness_lib/merge_driver.py`](merge_driver.md)
 - [`bin/harness_lib/worktree.py`](worktree.md)
+- [`bin/harness_lib/feature_sources.py`](feature_sources.md)

@@ -110,6 +110,12 @@ VALID_ROLES = {
 VALID_TIERS = {"reasoning", "coding", "fast"}
 VALID_EFFORTS = {"quick", "standard", "complex"}
 VALID_THOUGHT_LEVELS = {"low", "medium", "high", "xhigh", "minimal"}
+VALID_FEATURE_SOURCES = {"repo", "obsidian-kanban", "notion", "jira"}
+FEATURE_SOURCE_REQUIRED = {
+    "obsidian-kanban": "path",
+    "notion": "database_id",
+    "jira": "base_url",
+}
 CHECKPOINT_PLACEHOLDER = "(Add the first project-specific review checkpoint here.)"
 THOUGHT_LEVEL_DOC_RE = re.compile(
     r"[\"'`]?thought_level[\"'`]?\s*[:=]\s*[\"'`]?([A-Za-z0-9_-]+)"
@@ -608,6 +614,100 @@ def validate_config(
     feature_queue = config.get("feature_queue")
     if feature_queue is not None and not isinstance(feature_queue, bool):
         report.fail("harness.config.json: 'feature_queue' must be a boolean")
+
+    feature_source = config.get("feature_source")
+    if feature_source is not None:
+        validate_feature_source(feature_source, report)
+
+
+def validate_feature_source(
+    feature_source: Any, report: Report
+) -> None:
+    if not isinstance(feature_source, dict):
+        report.fail("harness.config.json: 'feature_source' must be an object")
+        return
+    source_type = feature_source.get("type")
+    if not isinstance(source_type, str) or source_type not in VALID_FEATURE_SOURCES:
+        report.fail(
+            "harness.config.json: feature_source.type must be one of: "
+            + ", ".join(sorted(VALID_FEATURE_SOURCES))
+        )
+        return
+    problems = 0
+    required = FEATURE_SOURCE_REQUIRED.get(source_type)
+    if required:
+        value = feature_source.get(required)
+        if not isinstance(value, str) or not value.strip():
+            report.fail(
+                "harness.config.json: feature_source."
+                f"{required} must be a non-empty string for type "
+                f"'{source_type}'"
+            )
+            problems += 1
+    for key in (
+        "path",
+        "database_id",
+        "token_env",
+        "email_env",
+        "api_base",
+        "base_url",
+        "project_key",
+        "jql",
+    ):
+        if key not in feature_source or (key == required and problems):
+            continue
+        value = feature_source.get(key)
+        if not isinstance(value, str) or not value.strip():
+            report.fail(
+                "harness.config.json: feature_source."
+                f"{key} must be a non-empty string"
+            )
+            problems += 1
+    status_map = feature_source.get("status_map")
+    if status_map is not None:
+        if not isinstance(status_map, dict):
+            report.fail(
+                "harness.config.json: feature_source.status_map must be an object"
+            )
+            problems += 1
+        else:
+            for key, value in status_map.items():
+                if (
+                    not isinstance(key, str)
+                    or not key.strip()
+                    or not isinstance(value, str)
+                    or value not in DEFAULT_STATUSES
+                ):
+                    report.fail(
+                        "harness.config.json: feature_source.status_map must map "
+                        "non-empty status names to pending, spec_ready, "
+                        "in_progress, done or blocked"
+                    )
+                    problems += 1
+                    break
+    field_map = feature_source.get("field_map")
+    if field_map is not None:
+        if not isinstance(field_map, dict):
+            report.fail(
+                "harness.config.json: feature_source.field_map must be an object"
+            )
+            problems += 1
+        else:
+            for key, value in field_map.items():
+                if (
+                    not isinstance(key, str)
+                    or not key.strip()
+                    or not isinstance(value, str)
+                    or not value.strip()
+                ):
+                    report.fail(
+                        "harness.config.json: feature_source.field_map must map "
+                        "non-empty field names to non-empty strings"
+                    )
+                    problems += 1
+                    break
+    if problems == 0:
+        report.ok(f"harness.config.json: feature_source {source_type}")
 
 
 def validate_opencode(root: Path, report: Report) -> None:

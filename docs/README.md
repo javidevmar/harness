@@ -139,6 +139,36 @@ harness doctor /path/to/target --run-checks --strict
   `.agents/specs-project.md`. `./init.sh --strict` does not pass
   `--doctor-checks`, so freshly initialized targets are unaffected.
 
+### External Feature Sources (`harness features`)
+
+Targets may opt into a pluggable external queue through `feature_source` in
+`harness.config.json` (`type`: `repo` default, `obsidian-kanban`, `notion`, or
+`jira`, plus optional `status_map`/`field_map` and provider settings):
+
+```bash
+# Refresh local feature_list.json from the external source (repo is a no-op)
+harness features pull [--target DIR] [--dry-run] [--json]
+
+# Push local statuses back to the external source (approval-gated)
+harness features push [--target DIR] [--feature NAME] [--dry-run] [--approved] [--json]
+```
+
+Pull preserves existing local `id` and local fields (`acceptance`, `notes`,
+`sdd`, `effort`, ...) when matching by `external_id` or `name`, assigns the next
+sequential integer id to new items, and writes a normalized `feature_list.json`
+so validation and skills keep working offline. Push fails closed with `KO`
+unless `--approved` or `--dry-run` is given. Supported providers:
+
+- `obsidian-kanban`: local `.md` file (`path`) with `## Column` headings and
+  `- [ ]` / `- [x]` cards; push moves/updates cards into the target column.
+- `notion`: `database_id` queried via `POST <api_base>/databases/<id>/query`
+  and updated via `PATCH <api_base>/pages/<page_id>` using `token_env`
+  (default `NOTION_API_KEY`).
+- `jira`: `base_url` plus `project_key` (or `jql`), querying
+  `GET <base_url>/rest/api/3/search/jql` and transitioning issues via
+  `POST <base_url>/rest/api/3/issue/<key>/transitions` with HTTP Basic auth from
+  `email_env`/`token_env` (defaults `JIRA_EMAIL`/`JIRA_API_TOKEN`).
+
 ### 4. Feature Lifecycle Commands During SDD Work
 
 During feature delivery, every state-changing git/GitHub operation goes through
@@ -318,6 +348,7 @@ flowchart LR
     CLI --> GIT["git_ops.py"]
     CLI --> WT["worktree.py"]
     CLI --> MERGE["merge_driver.py"]
+    CLI --> FS["feature_sources.py"]
     CLI -. "doctor (subprocess)" .-> VAL["bin/validate.py (standalone)"]
     INST --> CONST
     INST --> MERGE
@@ -333,7 +364,7 @@ flowchart LR
 | --- | --- | --- |
 | `bin/harness` | Machine-level CLI | Executable entry point; disables bytecode, adds `bin/` to `sys.path`, calls `harness_lib.cli.main()`. |
 | `bin/harness_lib/__init__.py` | Machine-level CLI | Package marker for `harness_lib`. |
-| `bin/harness_lib/cli.py` | Machine-level CLI | Top-level `argparse` router (`init`, `sync`, `doctor`, `test-lock`, `git`, `merge-driver`, `worktree`). |
+| `bin/harness_lib/cli.py` | Machine-level CLI | Top-level `argparse` router (`init`, `sync`, `doctor`, `test-lock`, `git`, `merge-driver`, `worktree`, `features`). |
 | `bin/harness_lib/constants.py` | Machine-level CLI | Version, source paths, valid runners, template/shared file lists, deduplication helpers. |
 | `bin/harness_lib/files.py` | Machine-level CLI | Template rendering, copying, symlinking, and `.gitignore` / `.gitattributes` updates. |
 | `bin/harness_lib/install.py` | Machine-level CLI | Target `init`/`sync` orchestration, runner parsing, `.harness/VENDOR` hashes, mode detection, local merge-driver git config. |
@@ -341,6 +372,7 @@ flowchart LR
 | `bin/harness_lib/test_lock.py` | Machine-level CLI | Creates and verifies SHA-256 test-handoff manifests (`progress/tests_<feature>.lock.json`). |
 | `bin/harness_lib/git_ops.py` | Machine-level CLI | Deterministic, approval-gated `git` and `gh` / `gh-stack` operations. |
 | `bin/harness_lib/worktree.py` | Machine-level CLI | Deterministic worktree creation (`worktree_copy`, `setup`) and approved cleanup of clean merged/orphaned worktrees. |
+| `bin/harness_lib/feature_sources.py` | Machine-level CLI | Pluggable external feature sources (`obsidian-kanban`, `notion`, `jira`; `repo` default) with pull materialization and approval-gated push. |
 | `bin/validate.py` | Source & targets (`.harness/bin/validate.py`) | Standalone structural validator, lock verifier, protected-path guard, and check runner. |
 | `bin/selftest.py` | Source repo only | Offline end-to-end behavioral test suite using temporary directories. |
 
@@ -360,6 +392,7 @@ flowchart LR
 - [`bin/harness_lib/test_lock.py`](scripts/test_lock.md) — SHA-256 test-handoff lock creation and verification
 - [`bin/harness_lib/git_ops.py`](scripts/git_ops.md) — Approval-gated deterministic `git` and `gh` executor
 - [`bin/harness_lib/worktree.py`](scripts/worktree.md) — Worktree creation, local file copy, setup, and approved cleanup
+- [`bin/harness_lib/feature_sources.py`](scripts/feature_sources.md) — Pluggable external feature sources and queue sync
 
 ---
 

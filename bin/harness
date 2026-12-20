@@ -26,6 +26,9 @@ Usage:
                              [--target DIR] [--root DIR] [--skip-setup] [--json]
     harness worktree clean [--target DIR] [--root DIR] [--dry-run]
                            [--approved] [--json]
+    harness features pull [--target DIR] [--dry-run] [--json]
+    harness features push [--target DIR] [--feature NAME] [--dry-run]
+                          [--approved] [--json]
 """
 
 from __future__ import annotations

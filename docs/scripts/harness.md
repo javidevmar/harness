@@ -35,6 +35,9 @@ harness worktree create <name> [--base REF] [--branch BRANCH] \
                          [--target DIR] [--root DIR] [--skip-setup] [--json]
 harness worktree clean [--target DIR] [--root DIR] [--dry-run] \
                        [--approved] [--json]
+harness features pull [--target DIR] [--dry-run] [--json]
+harness features push [--target DIR] [--feature NAME] [--dry-run] \
+                      [--approved] [--json]
 ```
 
 What `bin/harness` itself does before calling `main()`:
@@ -66,4 +69,5 @@ What `bin/harness` itself does before calling `main()`:
 - [`bin/harness_lib/cli.py`](cli.md)
 - [`bin/harness_lib/merge_driver.py`](merge_driver.md)
 - [`bin/harness_lib/worktree.py`](worktree.md)
+- [`bin/harness_lib/feature_sources.py`](feature_sources.md)
 - [`bin/harness_lib/__init__.py`](harness_lib_init.md)

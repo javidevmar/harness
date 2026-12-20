@@ -32,6 +32,18 @@ and `.agents/checkpoints-project.md` (final-state review), created once and
 never overwritten; specs need no sibling. For vendor harness updates, work on
 a dedicated `chore/<name>` branch off the default branch and merge via PR.
 
+## External feature sources
+
+`harness.config.json` may set an optional `feature_source` (`type`: `repo`
+default, `obsidian-kanban`, `notion` or `jira`; optional case-insensitive
+`status_map` and provider `field_map`). `harness features pull [--target DIR]
+[--dry-run] [--json]` materializes external items into `feature_list.json`,
+preserving local `id` and local fields for matched `external_id` or `name`
+(`repo` is a no-op). `harness features push [--feature NAME] --dry-run|--approved
+[--json]` writes local statuses back to the external source and fails closed
+without approval. `feature_list.json` stays the offline source of truth for SDD
+and validation.
+
 ## Feature states
 
 | State | Meaning |

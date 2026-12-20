@@ -6,9 +6,10 @@ Source file: [`bin/selftest.py`](../../bin/selftest.py)
 
 Offline end-to-end behavioral test suite for the harness source repository. It
 exercises the CLI, installer, validator, test-lock lifecycle, feature_list.json
-merge driver, deterministic git operations, worktree create/clean behavior, and
+merge driver, deterministic git operations, worktree create/clean behavior,
+external feature sources (Obsidian Kanban + local mock Notion/Jira servers), and
 `harness doctor` hygiene warnings inside isolated temporary directories with no
-network or GitHub API calls.
+external network or GitHub API calls.
 
 ## Where It Runs
 
@@ -49,19 +50,21 @@ Takes no CLI flags. Runs all scenario functions sequentially inside a single
 | `check_git_sync_main(base)` | Offline bare remote + local/upstream clones testing `harness git sync-main`: fails closed without `--approved` and on a dirty tree; fast-forwards cleanly (`mode: "fast_forward"`, then `up_to_date`); safely aligns after a simulated squash merge on `origin/main` plus a follow-up commit (`mode: "squash_aligned"`); and refuses with `KO` leaving local `main` untouched when local commits are genuinely unmerged. |
 | `check_worktree_cli(base)` | `validate.py` rejection of `worktree_copy` path escapes; `harness worktree create` under `<root>/<repo>/<name>` copying gitignored `.env`, skipping missing optional paths, and running `setup`; invalid name refusal; `worktree clean --dry-run` listing merged/orphaned worktrees without deleting; fail-closed clean without `--approved`; and `clean --approved` removing clean merged/orphaned worktrees while refusing dirty linked worktrees. |
 | `check_doctor_hygiene(base)` | `harness doctor` exits `0` with non-blocking `[WARN]` messages for a placeholder `.agents/checkpoints-project.md`, invalid `agents.roles` `thought_level`/`variant` options, `thought_level` drift against `.agents/specs-project.md`, and misplaced or branch-merged linked git worktrees; clean targets and clean git repos report `0 warning(s)`. |
+| `check_feature_sources(base)` | `feature_source` validator rejects invalid `type` and missing required provider fields; Obsidian Kanban `harness features pull` materializes a valid `feature_list.json`, `push` fails closed without `--approved`, and `push --approved` moves the card to the Done column; offline mock Notion and Jira HTTP servers verify `pull` materializes titles, statuses, descriptions, external IDs/URLs, and mapped fields. |
 
 ## Inputs, Outputs & Exit Codes / Failure Modes
 
 - **Inputs**: Uses the current harness source tree (`bin/harness`,
-  `bin/validate.py`, `schema/`, `templates/`, `adapters/`, `.agents/`).
+  `bin/validate.py`, `schema/`, `templates/`, `adapters/`, `.agents/`) plus a
+  loopback-only stdlib mock HTTP server for Notion/Jira pull checks.
 - **Outputs**: Prints one `selftest: <scenario>` progress line per check and a
   final `selftest: OK (...)` summary line.
 - **Exit codes**:
   - `0` — all assertions passed.
   - Non-zero (Python `AssertionError` traceback) — first failing assertion with
     captured command stdout/stderr.
-- **Safety**: Mutates nothing outside its `TemporaryDirectory` and makes no
-  network calls.
+- **Safety**: Mutates nothing outside its `TemporaryDirectory`; only binds a
+  loopback mock HTTP server and makes no external network calls.
 
 ## Dependencies / Relationships
 

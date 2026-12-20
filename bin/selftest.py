@@ -24,6 +24,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
@@ -2128,6 +2130,428 @@ def check_doctor_hygiene(base: Path) -> None:
 
 
 # --------------------------------------------------------------------------
+# 12. External feature sources
+# --------------------------------------------------------------------------
+
+
+def start_mock_server(
+    responder: Callable[[str, str, dict[str, str], str], tuple[int, dict[str, Any]]],
+) -> tuple[HTTPServer, list[dict[str, Any]], int]:
+    """Serve mock JSON responses on a loopback ephemeral port."""
+    requests: list[dict[str, Any]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def _dispatch(self, method: str) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length).decode("utf-8") if length else ""
+            headers = {key.lower(): value for key, value in self.headers.items()}
+            requests.append(
+                {"method": method, "path": self.path, "headers": headers, "body": raw}
+            )
+            status, payload = responder(method, self.path, headers, raw)
+            data = json.dumps(payload).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self) -> None:
+            self._dispatch("GET")
+
+        def do_POST(self) -> None:
+            self._dispatch("POST")
+
+        def do_PATCH(self) -> None:
+            self._dispatch("PATCH")
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, requests, int(server.server_address[1])
+
+
+def stop_mock_server(server: HTTPServer) -> None:
+    server.shutdown()
+    server.server_close()
+
+
+def set_feature_source(target: Path, source: dict[str, Any] | None) -> None:
+    def change(data: dict[str, Any]) -> None:
+        if source is None:
+            data.pop("feature_source", None)
+        else:
+            data["feature_source"] = source
+
+    edit_json(target / "harness.config.json", change)
+
+
+def check_feature_sources(base: Path) -> None:
+    # validate.py checks feature_source type and provider-required fields.
+    target = install_target(base, "feature-source-validate", "generic", "link")
+    set_feature_source(target, {"type": "bogus"})
+    invalid_type = must_fail(validate(target))
+    expect(invalid_type, "feature_source.type must be one of")
+
+    set_feature_source(target, {"type": "obsidian-kanban"})
+    expect(
+        must_fail(validate(target)),
+        "feature_source.path must be a non-empty string",
+    )
+    set_feature_source(target, {"type": "notion"})
+    expect(
+        must_fail(validate(target)),
+        "feature_source.database_id must be a non-empty string",
+    )
+    set_feature_source(target, {"type": "jira"})
+    expect(
+        must_fail(validate(target)),
+        "feature_source.base_url must be a non-empty string",
+    )
+    set_feature_source(target, {"type": "repo"})
+    must_run(validate(target))
+    set_feature_source(target, None)
+    must_run(validate(target))
+
+    # Obsidian Kanban: pull materializes the local queue, push is approval-gated
+    # and moves/updates the card into the target column.
+    kanban_target = install_target(base, "features-kanban", "generic", "link")
+    edit_json(
+        kanban_target / "harness.config.json",
+        lambda data: data.setdefault("sdd", {}).__setitem__("default", False),
+    )
+    board = kanban_target / "board.md"
+    board.write_text(
+        "---\n"
+        "kanban-plugin: board\n"
+        "---\n"
+        "\n"
+        "## Todo\n"
+        "\n"
+        "- [ ] Build login flow #auth\n"
+        "- [ ] Polish docs\n"
+        "\n"
+        "## Done\n"
+        "\n"
+        "- [x] Ship scaffold\n",
+        encoding="utf-8",
+    )
+    set_feature_source(
+        kanban_target, {"type": "obsidian-kanban", "path": "board.md"}
+    )
+    pulled = must_run(
+        [
+            PYTHON,
+            HARNESS,
+            "features",
+            "pull",
+            "--target",
+            kanban_target,
+            "--json",
+        ]
+    )
+    pulled_payload = json.loads(pulled.stdout)
+    assert pulled_payload["status"] == "OK", pulled_payload
+    assert pulled_payload["type"] == "obsidian-kanban", pulled_payload
+    assert pulled_payload["count"] == 3, pulled_payload
+    queue = read_json(kanban_target / "feature_list.json")
+    by_name = {item["name"]: item for item in queue["features"]}
+    assert set(by_name) == {"build_login_flow", "polish_docs", "ship_scaffold"}
+    assert by_name["build_login_flow"]["title"] == "Build login flow"
+    assert by_name["build_login_flow"]["status"] == "pending"
+    assert by_name["build_login_flow"]["external_id"] == "build_login_flow"
+    assert by_name["build_login_flow"]["tags"] == ["auth"]
+    assert by_name["ship_scaffold"]["status"] == "done"
+
+    # Matching by external_id/name preserves local id and local fields.
+    first_id = by_name["build_login_flow"]["id"]
+    for item in queue["features"]:
+        if item["name"] == "build_login_flow":
+            item["acceptance"] = ["login works"]
+            item["notes"] = "local note"
+            item["effort"] = "quick"
+            item["sdd"] = False
+    write_json(kanban_target / "feature_list.json", queue)
+    must_run(
+        [
+            PYTHON,
+            HARNESS,
+            "features",
+            "pull",
+            "--target",
+            kanban_target,
+            "--json",
+        ]
+    )
+    re_pulled = read_json(kanban_target / "feature_list.json")["features"]
+    merged = {item["name"]: item for item in re_pulled}["build_login_flow"]
+    assert merged["id"] == first_id, merged
+    assert merged["acceptance"] == ["login works"], merged
+    assert merged["notes"] == "local note", merged
+    assert merged["effort"] == "quick", merged
+    assert merged["sdd"] is False, merged
+    must_run(validate(kanban_target))
+
+    unapproved = must_fail(
+        [PYTHON, HARNESS, "features", "push", "--target", kanban_target]
+    )
+    expect(unapproved, "KO:")
+    expect(unapproved, "explicit user approval")
+    assert "- [ ] Build login flow #auth" in board.read_text(encoding="utf-8")
+
+    edit_json(
+        kanban_target / "feature_list.json",
+        lambda data: next(
+            item.__setitem__("status", "done")
+            for item in data["features"]
+            if item["name"] == "build_login_flow"
+        ),
+    )
+    pushed = must_run(
+        [
+            PYTHON,
+            HARNESS,
+            "features",
+            "push",
+            "--target",
+            kanban_target,
+            "--approved",
+            "--json",
+        ]
+    )
+    pushed_payload = json.loads(pushed.stdout)
+    assert pushed_payload["status"] == "OK", pushed_payload
+    assert "build_login_flow" in pushed_payload["pushed"], pushed_payload
+    rendered = board.read_text(encoding="utf-8")
+    todo_part, done_part = rendered.split("## Done", 1)
+    assert "Build login flow" not in todo_part, rendered
+    assert "- [x] Build login flow #auth" in done_part, rendered
+    assert "- [ ] Polish docs" in todo_part, rendered
+    assert "- [x] Ship scaffold" in done_part, rendered
+
+    # Notion pull against an offline loopback mock server.
+    notion_target = install_target(base, "features-notion", "generic", "link")
+
+    def notion_responder(
+        method: str, path: str, headers: dict[str, str], body: str
+    ) -> tuple[int, dict[str, Any]]:
+        assert method == "POST", method
+        assert path.endswith("/databases/db123/query"), path
+        return 200, {
+            "object": "list",
+            "has_more": False,
+            "results": [
+                {
+                    "id": "page-1",
+                    "url": "https://notion.so/page-1",
+                    "properties": {
+                        "Name": {
+                            "type": "title",
+                            "title": [{"plain_text": "Login flow"}],
+                        },
+                        "Status": {"type": "status", "status": {"name": "In progress"}},
+                        "Description": {
+                            "type": "rich_text",
+                            "rich_text": [{"plain_text": "Implement login"}],
+                        },
+                        "Effort": {"type": "select", "select": {"name": "standard"}},
+                        "Initiative": {
+                            "type": "rich_text",
+                            "rich_text": [{"plain_text": "auth"}],
+                        },
+                        "SDD": {"type": "checkbox", "checkbox": False},
+                    },
+                },
+                {
+                    "id": "page-2",
+                    "url": "https://notion.so/page-2",
+                    "properties": {
+                        "Name": {
+                            "type": "title",
+                            "title": [{"plain_text": "Logout flow"}],
+                        },
+                        "Status": {"type": "status", "status": {"name": "Done"}},
+                        "Description": {
+                            "type": "rich_text",
+                            "rich_text": [{"plain_text": "Cleanup session"}],
+                        },
+                        "Effort": {"type": "select", "select": {"name": "complex"}},
+                        "Initiative": {
+                            "type": "rich_text",
+                            "rich_text": [{"plain_text": "auth"}],
+                        },
+                        "SDD": {"type": "checkbox", "checkbox": False},
+                    },
+                },
+            ],
+        }
+
+    notion_server, notion_requests, notion_port = start_mock_server(notion_responder)
+    try:
+        set_feature_source(
+            notion_target,
+            {
+                "type": "notion",
+                "database_id": "db123",
+                "api_base": f"http://127.0.0.1:{notion_port}/v1",
+                "token_env": "TEST_NOTION_TOKEN",
+                "field_map": {
+                    "title": "Name",
+                    "status": "Status",
+                    "description": "Description",
+                    "effort": "Effort",
+                    "initiative": "Initiative",
+                    "sdd": "SDD",
+                },
+            },
+        )
+        notion_env = {**os.environ, "TEST_NOTION_TOKEN": "notion-secret"}
+        notion_pull = must_run(
+            [
+                PYTHON,
+                HARNESS,
+                "features",
+                "pull",
+                "--target",
+                notion_target,
+                "--json",
+            ],
+            env=notion_env,
+        )
+        notion_payload = json.loads(notion_pull.stdout)
+        assert notion_payload["status"] == "OK", notion_payload
+        assert notion_payload["type"] == "notion", notion_payload
+        notions = {
+            item["name"]: item
+            for item in read_json(notion_target / "feature_list.json")["features"]
+        }
+        login = notions["login_flow"]
+        assert login["title"] == "Login flow", login
+        assert login["status"] == "in_progress", login
+        assert login["external_id"] == "page-1", login
+        assert login["external_url"] == "https://notion.so/page-1", login
+        assert login["description"] == "Implement login", login
+        assert login["effort"] == "standard", login
+        assert login["initiative"] == "auth", login
+        assert login["sdd"] is False, login
+        assert notions["logout_flow"]["status"] == "done"
+        assert notion_requests, "Notion mock server received no request"
+        assert notion_requests[0]["headers"]["authorization"] == "Bearer notion-secret"
+        must_run(validate(notion_target))
+    finally:
+        stop_mock_server(notion_server)
+
+    # Jira pull against an offline loopback mock server.
+    jira_target = install_target(base, "features-jira", "generic", "link")
+
+    def jira_responder(
+        method: str, path: str, headers: dict[str, str], body: str
+    ) -> tuple[int, dict[str, Any]]:
+        assert method == "GET", method
+        assert path.startswith("/rest/api/3/search/jql?"), path
+        return 200, {
+            "issues": [
+                {
+                    "key": "HI-101",
+                    "fields": {
+                        "summary": "Jira login",
+                        "description": {
+                            "type": "doc",
+                            "version": 1,
+                            "content": [
+                                {
+                                    "type": "paragraph",
+                                    "content": [
+                                        {"type": "text", "text": "Jira description"}
+                                    ],
+                                }
+                            ],
+                        },
+                        "status": {"name": "To Do"},
+                        "customfield_100": {"value": "complex"},
+                        "customfield_101": {"value": "auth"},
+                        "customfield_102": False,
+                    },
+                },
+                {
+                    "key": "HI-102",
+                    "fields": {
+                        "summary": "Jira logout",
+                        "description": "Plain logout",
+                        "status": {"name": "In Progress"},
+                        "customfield_102": False,
+                    },
+                },
+            ]
+        }
+
+    jira_server, jira_requests, jira_port = start_mock_server(jira_responder)
+    try:
+        set_feature_source(
+            jira_target,
+            {
+                "type": "jira",
+                "base_url": f"http://127.0.0.1:{jira_port}",
+                "project_key": "HI",
+                "email_env": "TEST_JIRA_EMAIL",
+                "token_env": "TEST_JIRA_TOKEN",
+                "field_map": {
+                    "effort": "customfield_100",
+                    "initiative": "customfield_101",
+                    "sdd": "customfield_102",
+                },
+            },
+        )
+        jira_env = {
+            **os.environ,
+            "TEST_JIRA_EMAIL": "test@example.invalid",
+            "TEST_JIRA_TOKEN": "jira-secret",
+        }
+        jira_pull = must_run(
+            [
+                PYTHON,
+                HARNESS,
+                "features",
+                "pull",
+                "--target",
+                jira_target,
+                "--json",
+            ],
+            env=jira_env,
+        )
+        jira_payload = json.loads(jira_pull.stdout)
+        assert jira_payload["status"] == "OK", jira_payload
+        assert jira_payload["type"] == "jira", jira_payload
+        jiras = {
+            item["name"]: item
+            for item in read_json(jira_target / "feature_list.json")["features"]
+        }
+        jira_login = jiras["jira_login"]
+        assert jira_login["title"] == "Jira login", jira_login
+        assert jira_login["status"] == "pending", jira_login
+        assert jira_login["external_id"] == "HI-101", jira_login
+        assert jira_login["external_url"] == (
+            f"http://127.0.0.1:{jira_port}/browse/HI-101"
+        ), jira_login
+        assert jira_login["description"] == "Jira description", jira_login
+        assert jira_login["effort"] == "complex", jira_login
+        assert jira_login["initiative"] == "auth", jira_login
+        assert jira_login["sdd"] is False, jira_login
+        assert jiras["jira_logout"]["status"] == "in_progress"
+        assert jiras["jira_logout"]["description"] == "Plain logout"
+        assert jira_requests, "Jira mock server received no request"
+        assert jira_requests[0]["path"].startswith("/rest/api/3/search/jql?")
+        assert "project" in jira_requests[0]["path"]
+        assert jira_requests[0]["headers"]["authorization"].startswith("Basic ")
+        must_run(validate(jira_target))
+    finally:
+        stop_mock_server(jira_server)
+
+
+# --------------------------------------------------------------------------
 # Entry point
 # --------------------------------------------------------------------------
 
@@ -2156,6 +2580,7 @@ def main() -> int:
         ("git sync-main CLI", check_git_sync_main),
         ("worktree CLI", check_worktree_cli),
         ("doctor hygiene warnings", check_doctor_hygiene),
+        ("external feature sources", check_feature_sources),
     )
 
     with tempfile.TemporaryDirectory(prefix="harness-selftest-") as tmp:
@@ -2170,7 +2595,7 @@ def main() -> int:
         "git-state warnings + recovery + strict gate + test-lock lifecycle + "
         "SDD invariants + effort lanes + parallel progress + protected paths + "
         "feature_list merge driver + deterministic git CLI + git sync-main CLI + "
-        "worktree CLI + doctor hygiene warnings)"
+        "worktree CLI + doctor hygiene warnings + external feature sources)"
     )
     return 0
 

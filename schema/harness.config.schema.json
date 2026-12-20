@@ -33,6 +33,80 @@
     "feature_queue": {
       "type": "boolean"
     },
+    "feature_source": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["repo", "obsidian-kanban", "notion", "jira"]
+        },
+        "status_map": {
+          "type": "object",
+          "additionalProperties": {
+            "enum": ["pending", "spec_ready", "in_progress", "done", "blocked"]
+          }
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "database_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "token_env": {
+          "type": "string",
+          "minLength": 1
+        },
+        "email_env": {
+          "type": "string",
+          "minLength": 1
+        },
+        "api_base": {
+          "type": "string",
+          "minLength": 1
+        },
+        "base_url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "project_key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "jql": {
+          "type": "string",
+          "minLength": 1
+        },
+        "field_map": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "type": { "const": "obsidian-kanban" } }
+          },
+          "then": { "required": ["path"] }
+        },
+        {
+          "if": {
+            "properties": { "type": { "const": "notion" } }
+          },
+          "then": { "required": ["database_id"] }
+        },
+        {
+          "if": {
+            "properties": { "type": { "const": "jira" } }
+          },
+          "then": { "required": ["base_url"] }
+        }
+      ]
+    },
     "paths": {
       "type": "object",
       "properties": {
