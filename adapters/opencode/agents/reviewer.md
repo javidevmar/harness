@@ -1,7 +1,8 @@
 ---
 description: >-
   Read-only reviewer. Approves or rejects one feature against .agents/, its
-  spec, the locked tests and the review checklist.
+  spec, the locked tests and the review checklist; also runs read-only
+  stack-wide or periodic audit passes when the leader requests them.
 mode: subagent
 permissions:
   # Last matching rule wins: read-only except for the verdict artifact.
@@ -55,6 +56,11 @@ approve or reject; never edit code, tests, specs, progress beyond
    traceability, tasks, checkpoints, branch/PR evidence and required changes.
    Route test defects to leader → `test-generator`; production defects to
    leader → `implementer`.
+9. When the leader requests a stack-wide `stack-audit` of a multi-PR stack
+   (`<trunk>..HEAD`) or a Phase 1 domain of a Ponytail Ultra `ponytail-audit`,
+   load `.agents/skills/review-checklist/SKILL.md` and follow those sections
+   read-only: report findings with `file:line` evidence in the verdict artifact
+   or return the requested marker. Never edit code/tests or mutate git.
 
 ## Hard rules
 

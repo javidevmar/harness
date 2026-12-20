@@ -65,8 +65,9 @@ Tests are generated per coherent slice. Never launch the `implementer` while
 ## Safe parallelism
 
 Read-only exploration and multi-angle review may always run in parallel.
-Independent features (different or no `initiative`) may run in parallel only
-with `agents.max_features_in_progress > 1`, each in its own worktree and
+Independent features (different or no `initiative`, no shared UI primitives or
+BFF/domain contracts) may run in parallel only with
+`agents.max_features_in_progress > 1`, each in its own worktree and
 `progress/active/<name>.md`; same-epic work and one feature's specs/tasks never.
 All project worktrees live under `~/.agents/worktrees/<repo>/<name>` (never in
 sibling directories) and must be cleaned up immediately after each run finishes.
@@ -132,5 +133,7 @@ All mutations go through the machine-installed
 (`bin/harness` in the source repo), each only with prior
 explicit user permission. The CLI fails closed on dirty trees, divergence,
 force-pushes, stash, reset, merges and unexpected stack shapes, and prints `OK`
-or `KO: <reason>`. One PR per feature, never an aggregate epic PR. Follow
+or `KO: <reason>`. One PR per feature, never an aggregate epic PR. Before
+merging a multi-PR stack, run the mandatory `stack-audit` gate in
+[review-checklist](skills/review-checklist/SKILL.md). Follow
 [epic-workflow](skills/epic-workflow/SKILL.md).

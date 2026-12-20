@@ -263,8 +263,9 @@ fails when a test byte changed.
 ### Safe parallelism
 
 Read-only exploration and multi-angle review may always run in parallel.
-Independent features (different or no `initiative`) may run in parallel only
-when `agents.max_features_in_progress > 1`, each in its own isolated worktree and
+Independent features (different or no `initiative`, no shared UI primitives or
+BFF/domain contracts) may run in parallel only when
+`agents.max_features_in_progress > 1`, each in its own isolated worktree and
 recording `progress/active/<name>.md`. Features of one epic stay strictly
 sequential. All project worktrees live under `~/.agents/worktrees/<repo>/<name>`
 (never in sibling folders) and must be cleaned up immediately once each run ends.
@@ -360,7 +361,9 @@ rules above. One linear `gh stack` per epic; each successor starts from the
 safely refreshed previous branch while unmerged, or from the updated base after
 merge. Check actual PR state, not ancestry: squash/rebase merges do not preserve
 ancestry. When a parent merges, reconcile/retarget the successor and inspect the
-diff before proceeding.
+diff before proceeding. Before merging a multi-PR stack, run the mandatory
+`stack-audit` gate in
+[review-checklist](.agents/skills/review-checklist/SKILL.md).
 
 Canonical workflow and approval rules:
 [epic-workflow](.agents/skills/epic-workflow/SKILL.md).
