@@ -1873,6 +1873,110 @@ def check_worktree_cli(base: Path) -> None:
 
 
 # --------------------------------------------------------------------------
+# 11. Doctor hygiene warnings
+# --------------------------------------------------------------------------
+
+
+def check_doctor_hygiene(base: Path) -> None:
+    target = install_target(base, "doctor-hygiene", "generic", "link")
+    doctor = [PYTHON, HARNESS, "doctor", target]
+    checkpoints = target / ".agents/checkpoints-project.md"
+    specs_project = target / ".agents/specs-project.md"
+    config_path = target / "harness.config.json"
+
+    checkpoints.write_text(
+        "# Project checkpoints\n\n- [ ] Custom project checkpoint.\n",
+        encoding="utf-8",
+    )
+
+    clean = must_run(doctor)
+    expect(clean, "0 warning(s)")
+    assert "[WARN]" not in output(clean), output(clean)
+
+    # Placeholder checkpoints-project.md warns without blocking doctor.
+    checkpoints.write_text(
+        "# Project checkpoints\n\n"
+        "- [ ] (Add the first project-specific review checkpoint here.)\n",
+        encoding="utf-8",
+    )
+    placeholder = must_run(doctor)
+    expect(placeholder, "[WARN]")
+    expect(placeholder, "checkpoints-project.md still contains the template placeholder")
+    checkpoints.write_text(
+        "# Project checkpoints\n\n- [ ] Custom project checkpoint.\n",
+        encoding="utf-8",
+    )
+
+    # Invalid role option values warn without blocking doctor.
+    original_config = config_path.read_bytes()
+    edit_json(
+        config_path,
+        lambda data: data["agents"]["roles"].__setitem__(
+            "implementer",
+            {
+                "tier": "coding",
+                "options": {"thought_level": "extreme", "variant": ""},
+            },
+        ),
+    )
+    invalid_role = must_run(doctor)
+    expect(invalid_role, "[WARN]")
+    expect(invalid_role, "thought_level 'extreme' is invalid")
+    expect(invalid_role, "options.variant must be a non-empty string")
+
+    # thought_level drift between specs-project.md and roles also warns.
+    config_path.write_bytes(original_config)
+    edit_json(
+        config_path,
+        lambda data: data["agents"]["roles"].__setitem__(
+            "implementer",
+            {"tier": "coding", "options": {"thought_level": "high"}},
+        ),
+    )
+    original_specs_project = specs_project.read_bytes()
+    specs_project.write_text(
+        "# SDD — doctor-hygiene additions\n\n"
+        '- Use `thought_level: "medium"` for implementers.\n',
+        encoding="utf-8",
+    )
+    drift = must_run(doctor)
+    expect(drift, "[WARN]")
+    expect(drift, "specs-project.md documents thought_level medium")
+    expect(drift, "configures: high")
+    config_path.write_bytes(original_config)
+    specs_project.write_bytes(original_specs_project)
+
+    must_run(doctor)
+
+    # Misplaced and already-merged linked worktrees warn without blocking.
+    git(target, "init", "-b", "main")
+    git(target, "config", "user.name", "Harness Test")
+    git(target, "config", "user.email", "test@example.invalid")
+    git(target, "add", "-A")
+    git(target, "commit", "-m", "chore: baseline")
+    clean_git = must_run(doctor)
+    expect(clean_git, "0 warning(s)")
+
+    wt_root = base / "doctor-wt-root"
+    outside = base / "doctor-misplaced"
+    git(target, "worktree", "add", "-b", "feature/misplaced", str(outside))
+
+    merged = wt_root / target.name / "merged"
+    merged.parent.mkdir(parents=True)
+    git(target, "worktree", "add", "-b", "feature/merged", str(merged))
+    (merged / "merged.txt").write_text("merged\n", encoding="utf-8")
+    git(merged, "add", "merged.txt")
+    git(merged, "commit", "-m", "feat: merged work")
+    git(target, "merge", "--no-edit", "feature/merged")
+
+    worktree_env = {**os.environ, "HARNESS_WORKTREES_ROOT": str(wt_root)}
+    worktree_warnings = must_run(doctor, env=worktree_env)
+    expect(worktree_warnings, "is misplaced outside")
+    expect(worktree_warnings, "branch is already merged into default branch 'main'")
+    expect(worktree_warnings, "[WARN]")
+
+
+# --------------------------------------------------------------------------
 # Entry point
 # --------------------------------------------------------------------------
 
@@ -1899,6 +2003,7 @@ def main() -> int:
         ("feature_list merge driver", check_feature_list_merge_driver),
         ("deterministic git CLI", check_git_cli),
         ("worktree CLI", check_worktree_cli),
+        ("doctor hygiene warnings", check_doctor_hygiene),
     )
 
     with tempfile.TemporaryDirectory(prefix="harness-selftest-") as tmp:
@@ -1912,7 +2017,8 @@ def main() -> int:
         "generic/combined installs + docs exclusion + sync + vendor sync "
         "git-state warnings + recovery + strict gate + test-lock lifecycle + "
         "SDD invariants + effort lanes + parallel progress + protected paths + "
-        "feature_list merge driver + deterministic git CLI + worktree CLI)"
+        "feature_list merge driver + deterministic git CLI + worktree CLI + "
+        "doctor hygiene warnings)"
     )
     return 0
 

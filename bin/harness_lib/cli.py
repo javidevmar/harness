@@ -144,7 +144,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         raise SystemExit(
             f"validator not found: {validator}. Run harness init/sync first."
         )
-    command = [sys.executable, str(validator), str(target)]
+    command = [sys.executable, str(validator), str(target), "--doctor-checks"]
     if args.run_checks:
         command.append("--run-checks")
     if args.strict:

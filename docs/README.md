@@ -124,9 +124,19 @@ harness doctor /path/to/target --run-checks --strict
 ```
 
 - `doctor` runs the target's `.harness/bin/validate.py` (or `bin/validate.py`
-  in the source repository). Without `--run-checks`, it validates structure,
-  config, shared docs, queue, locks, and bitácora; with `--run-checks`, it also
-  executes `setup` and `checks` from `harness.config.json`.
+  in the source repository) with `--doctor-checks`. Without `--run-checks`, it
+  validates structure, config, shared docs, queue, locks, and bitácora; with
+  `--run-checks`, it also executes `setup` and `checks` from
+  `harness.config.json`.
+- `--doctor-checks` adds non-blocking diagnostic `[WARN]` lines (exit `0`
+  unless `--strict` is also passed) for: a placeholder
+  `.agents/checkpoints-project.md`, linked git worktrees that are misplaced
+  outside `$HARNESS_WORKTREES_ROOT/<repo>/<name>` (default
+  `~/.agents/worktrees/<repo>/<name>`), missing/prunable, or already merged into
+  the default branch, and `agents.roles` option sanity (`thought_level` /
+  `variant`) including drift against `thought_level` mentions in
+  `.agents/specs-project.md`. `./init.sh --strict` does not pass
+  `--doctor-checks`, so freshly initialized targets are unaffected.
 
 ### 4. Feature Lifecycle Commands During SDD Work
 

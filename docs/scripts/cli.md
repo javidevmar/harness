@@ -59,7 +59,11 @@ harness doctor [TARGET] [--run-checks] [--strict]
 ```
 
 Runs `bin/validate.py` (if `target == ROOT`) or `<target>/.harness/bin/validate.py`
-in a subprocess, forwarding `--run-checks` and `--strict`.
+in a subprocess, always passing `--doctor-checks` and forwarding `--run-checks`
+and `--strict`. `--doctor-checks` emits non-blocking `[WARN]` diagnostics for a
+placeholder `.agents/checkpoints-project.md`, misplaced/orphaned/merged linked
+git worktrees, and `agents.roles` option or `.agents/specs-project.md`
+`thought_level` drift; with `--strict` those warnings fail the run.
 
 ### `harness test-lock` (`cmd_lock_create`, `cmd_lock_verify`)
 
