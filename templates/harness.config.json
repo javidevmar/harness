@@ -12,6 +12,7 @@
     "agents": ".agents"
   },
   "setup": [],
+  "worktree_copy": [],
   "checks": [],
   "git": {
     "require_user_approval": true,

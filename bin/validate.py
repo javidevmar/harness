@@ -454,6 +454,30 @@ def validate_config(
     if setup is not None and not isinstance(setup, list):
         report.fail("harness.config.json: 'setup' must be an array")
 
+    worktree_copy = config.get("worktree_copy")
+    if worktree_copy is not None:
+        if not isinstance(worktree_copy, list):
+            report.fail("harness.config.json: 'worktree_copy' must be an array")
+        else:
+            for item in worktree_copy:
+                if not isinstance(item, str) or not item.strip():
+                    report.fail(
+                        "harness.config.json: worktree_copy entries "
+                        "must be non-empty strings"
+                    )
+                    continue
+                normalized = item.replace("\\", "/")
+                parts = PurePosixPath(normalized).parts
+                if (
+                    Path(item).is_absolute()
+                    or normalized.startswith("/")
+                    or ".." in parts
+                ):
+                    report.fail(
+                        "harness.config.json: worktree_copy path must be "
+                        f"relative without '..': {item}"
+                    )
+
     paths = config.get("paths")
     if paths is not None and not isinstance(paths, dict):
         report.fail("harness.config.json: 'paths' must be an object")

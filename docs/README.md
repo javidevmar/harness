@@ -28,6 +28,7 @@ flowchart TD
     G --> H["4e. Push & PR: harness git push / pr --approved"]
     H --> I["4f. Epic stack sync: harness git sync-stack --approved"]
     I -.-> C
+    C --> W["Worktree flow: harness worktree create / clean --approved"]
     A -. "Harness source repo only" .-> J["5. Self-verify: ./init.sh --strict --check-protected-paths"]
 ```
 
@@ -212,6 +213,23 @@ During feature delivery, every state-changing git/GitHub operation goes through
    harness git sync-stack --remote origin --approved
    ```
 
+7. **Create and clean isolated worktrees**:
+   ```bash
+   # Creates ~/.agents/worktrees/<repo>/<name> (or $HARNESS_WORKTREES_ROOT),
+   # copies harness.config.json worktree_copy paths (e.g. .env) and runs setup
+   harness worktree create user_login --target . --json
+
+   # Inspect what would be removed, then remove clean merged/orphaned worktrees
+   harness worktree clean --target . --dry-run
+   harness worktree clean --target . --approved
+   ```
+   `worktree create` defaults the branch to `feature/<name>` (reusing an
+   existing local branch when it is not checked out elsewhere), skips missing
+   `worktree_copy` entries with a notice, and supports `--base`, `--branch`,
+   `--root` and `--skip-setup`. `worktree clean` only removes clean linked
+   worktrees whose branch is merged into the default branch or whose path is
+   stale; it never touches the main/active worktree and skips dirty worktrees.
+
 > **Approval gate:** `--approved` is never implied. Each subcommand (`prepare`,
 > `commit`, `push`, `pr`, `sync-stack`) requires separate explicit user
 > permission and exits non-zero with `KO: <reason>` whenever a safety check
@@ -245,6 +263,7 @@ flowchart LR
     CLI --> INST["install.py"]
     CLI --> LOCK["test_lock.py"]
     CLI --> GIT["git_ops.py"]
+    CLI --> WT["worktree.py"]
     CLI --> MERGE["merge_driver.py"]
     CLI -. "doctor (subprocess)" .-> VAL["bin/validate.py (standalone)"]
     INST --> CONST
@@ -261,13 +280,14 @@ flowchart LR
 | --- | --- | --- |
 | `bin/harness` | Machine-level CLI | Executable entry point; disables bytecode, adds `bin/` to `sys.path`, calls `harness_lib.cli.main()`. |
 | `bin/harness_lib/__init__.py` | Machine-level CLI | Package marker for `harness_lib`. |
-| `bin/harness_lib/cli.py` | Machine-level CLI | Top-level `argparse` router (`init`, `sync`, `doctor`, `test-lock`, `git`, `merge-driver`). |
+| `bin/harness_lib/cli.py` | Machine-level CLI | Top-level `argparse` router (`init`, `sync`, `doctor`, `test-lock`, `git`, `merge-driver`, `worktree`). |
 | `bin/harness_lib/constants.py` | Machine-level CLI | Version, source paths, valid runners, template/shared file lists, deduplication helpers. |
 | `bin/harness_lib/files.py` | Machine-level CLI | Template rendering, copying, symlinking, and `.gitignore` / `.gitattributes` updates. |
 | `bin/harness_lib/install.py` | Machine-level CLI | Target `init`/`sync` orchestration, runner parsing, `.harness/VENDOR` hashes, mode detection, local merge-driver git config. |
 | `bin/harness_lib/merge_driver.py` | Machine-level CLI | Deterministic `feature_list.json` git merge driver keyed by feature `id`. |
 | `bin/harness_lib/test_lock.py` | Machine-level CLI | Creates and verifies SHA-256 test-handoff manifests (`progress/tests_<feature>.lock.json`). |
 | `bin/harness_lib/git_ops.py` | Machine-level CLI | Deterministic, approval-gated `git` and `gh` / `gh-stack` operations. |
+| `bin/harness_lib/worktree.py` | Machine-level CLI | Deterministic worktree creation (`worktree_copy`, `setup`) and approved cleanup of clean merged/orphaned worktrees. |
 | `bin/validate.py` | Source & targets (`.harness/bin/validate.py`) | Standalone structural validator, lock verifier, protected-path guard, and check runner. |
 | `bin/selftest.py` | Source repo only | Offline end-to-end behavioral test suite using temporary directories. |
 
@@ -286,6 +306,7 @@ flowchart LR
 - [`bin/harness_lib/merge_driver.py`](scripts/merge_driver.md) — Deterministic `feature_list.json` git merge driver
 - [`bin/harness_lib/test_lock.py`](scripts/test_lock.md) — SHA-256 test-handoff lock creation and verification
 - [`bin/harness_lib/git_ops.py`](scripts/git_ops.md) — Approval-gated deterministic `git` and `gh` executor
+- [`bin/harness_lib/worktree.py`](scripts/worktree.md) — Worktree creation, local file copy, setup, and approved cleanup
 
 ---
 

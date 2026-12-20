@@ -62,11 +62,15 @@ pre-commit human gate.
   features do not share an `initiative`, each runs in its own isolated worktree,
   and each writes state to `progress/active/<name>.md` instead of colliding on
   `progress/current.md`. Same-epic features stay strictly sequential.
-- **Worktree location & mandatory cleanup after every run:** all worktrees
-  for projects using the harness live under
-  `~/.agents/worktrees/<repo>/<name>` — never in sibling directories next to
-  the repository. Clean up every worktree immediately once its run finishes
-  (integrate or discard changes, then remove and prune the worktree; in
+- **Worktree location & mandatory cleanup after every run:** create isolated
+  worktrees with `harness worktree create <name> --target <repo>` (default
+  destination `~/.agents/worktrees/<repo>/<name>`, or `$HARNESS_WORKTREES_ROOT`;
+  copies `worktree_copy` files such as `.env` and runs `setup`) — never in
+  sibling directories next to the repository. Clean up every worktree
+  immediately once its run finishes: inspect with
+  `harness worktree clean --dry-run --target <repo>` and remove clean
+  merged/orphaned worktrees with `harness worktree clean --approved --target
+  <repo>` (it refuses dirty worktrees; integrate or discard changes first; in
   Antigravity also `kill` finished children via `manage_subagents`, and in
   T3 Code settle/clean up finished worktree runs via host lifecycle tools).
   Check `git worktree list` before closing so no orphaned worktree is ever
@@ -108,7 +112,9 @@ implementation or synthesize across winners. Keep `candidates <= 3` (never > 3;
      base diff plus the named improvement(s), then re-verify with `reviewer`.
 5. **Final gate & mandatory worktree cleanup:** run `./init.sh --strict` on the
    integrated working tree, then immediately remove and prune every candidate
-   worktree (`git worktree list` clean) before the user pre-commit gate.
+   worktree via `harness worktree clean --dry-run --target <repo>` followed by
+   `harness worktree clean --approved --target <repo>` (`git worktree list`
+   clean) before the user pre-commit gate.
 
 ## Mechanical gate and deterministic git
 

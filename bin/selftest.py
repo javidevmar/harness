@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1577,6 +1578,207 @@ def check_git_cli(base: Path) -> None:
 
 
 # --------------------------------------------------------------------------
+# 10. Worktree CLI
+# --------------------------------------------------------------------------
+
+
+def check_worktree_cli(base: Path) -> None:
+    config_target = install_target(base, "worktree-config", "generic", "link")
+    edit_json(
+        config_target / "harness.config.json",
+        lambda data: data.__setitem__("worktree_copy", ["../escape"]),
+    )
+    expect(
+        must_fail(validate(config_target)),
+        "worktree_copy path must be relative without '..'",
+    )
+
+    repo = base / "wt-repo"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.name", "Harness Test")
+    git(repo, "config", "user.email", "test@example.invalid")
+    (repo / ".gitignore").write_text(".env\nsetup.txt\n", encoding="utf-8")
+    (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (repo / "app.txt").write_text("base\n", encoding="utf-8")
+    write_json(
+        repo / "harness.config.json",
+        {
+            "project": "wt-repo",
+            "harness_version": 2,
+            "runners": ["generic"],
+            "setup": ["printf 'bootstrapped\\n' > setup.txt"],
+            "worktree_copy": [".env", "missing.env"],
+            "checks": [{"name": "noop", "command": "true", "required": True}],
+        },
+    )
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "chore: baseline")
+
+    root = base / "wt-root"
+    invalid = must_fail(
+        [
+            PYTHON,
+            HARNESS,
+            "worktree",
+            "create",
+            "../escape",
+            "--target",
+            repo,
+            "--root",
+            root,
+        ]
+    )
+    expect(invalid, "invalid worktree name")
+
+    created = must_run(
+        [
+            PYTHON,
+            HARNESS,
+            "worktree",
+            "create",
+            "merged",
+            "--target",
+            repo,
+            "--root",
+            root,
+            "--json",
+        ]
+    )
+    payload = json.loads(created.stdout)
+    dest = root / "wt-repo" / "merged"
+    assert payload["status"] == "OK", payload
+    assert Path(payload["path"]).resolve() == dest.resolve()
+    assert payload["branch"] == "feature/merged", payload
+    assert ".env" in payload["copied"], payload
+    assert "missing.env" in payload["skipped"], payload
+    assert payload["setup"] == ["printf 'bootstrapped\\n' > setup.txt"], payload
+    expect(created, "missing.env")
+    assert (dest / ".env").read_text(encoding="utf-8") == "SECRET=1\n"
+    assert (dest / "setup.txt").read_text(encoding="utf-8") == "bootstrapped\n"
+    assert git(dest, "branch", "--show-current").stdout.strip() == "feature/merged"
+    assert git(dest, "status", "--porcelain").stdout.strip() == ""
+
+    (dest / "feature.txt").write_text("merged\n", encoding="utf-8")
+    git(dest, "add", "feature.txt")
+    git(dest, "commit", "-m", "feat: merged work")
+    git(repo, "merge", "--no-edit", "feature/merged")
+
+    dirty_dest = root / "wt-repo" / "dirty"
+    must_run(
+        [
+            PYTHON,
+            HARNESS,
+            "worktree",
+            "create",
+            "dirty",
+            "--target",
+            repo,
+            "--root",
+            root,
+            "--skip-setup",
+            "--json",
+        ]
+    )
+    (dirty_dest / "dirty_work.txt").write_text("committed\n", encoding="utf-8")
+    git(dirty_dest, "add", "dirty_work.txt")
+    git(dirty_dest, "commit", "-m", "feat: dirty work")
+    git(repo, "merge", "--no-edit", "feature/dirty")
+    (dirty_dest / "dirty_work.txt").write_text("uncommitted\n", encoding="utf-8")
+
+    orphan_dest = root / "wt-repo" / "orphan"
+    must_run(
+        [
+            PYTHON,
+            HARNESS,
+            "worktree",
+            "create",
+            "orphan",
+            "--target",
+            repo,
+            "--root",
+            root,
+            "--skip-setup",
+            "--json",
+        ]
+    )
+    shutil.rmtree(orphan_dest)
+
+    dry = must_run(
+        [
+            PYTHON,
+            HARNESS,
+            "worktree",
+            "clean",
+            "--target",
+            repo,
+            "--root",
+            root,
+            "--dry-run",
+            "--json",
+        ]
+    )
+    dry_payload = json.loads(dry.stdout)
+    assert dry_payload["status"] == "OK", dry_payload
+    assert dry_payload["dry_run"] is True, dry_payload
+    would = {Path(path).resolve() for path in dry_payload["would_remove"]}
+    assert dest.resolve() in would, dry_payload
+    assert orphan_dest.resolve() in would, dry_payload
+    assert dirty_dest.resolve() not in would, dry_payload
+    assert any(
+        item["reason"] == "dirty" for item in dry_payload["skipped"]
+    ), dry_payload
+    assert dest.is_dir() and dirty_dest.is_dir()
+
+    unapproved = must_fail(
+        [
+            PYTHON,
+            HARNESS,
+            "worktree",
+            "clean",
+            "--target",
+            repo,
+            "--root",
+            root,
+        ]
+    )
+    expect(unapproved, "--approved")
+    assert dest.is_dir()
+
+    cleaned = must_run(
+        [
+            PYTHON,
+            HARNESS,
+            "worktree",
+            "clean",
+            "--target",
+            repo,
+            "--root",
+            root,
+            "--approved",
+            "--json",
+        ]
+    )
+    clean_payload = json.loads(cleaned.stdout)
+    assert clean_payload["status"] == "OK", clean_payload
+    removed = {Path(path).resolve() for path in clean_payload["removed"]}
+    assert dest.resolve() in removed, clean_payload
+    assert orphan_dest.resolve() in removed, clean_payload
+    assert not dest.exists()
+    assert dirty_dest.is_dir()
+    assert any(
+        item["path"] == str(dirty_dest.resolve())
+        and item["reason"] == "dirty"
+        for item in clean_payload["skipped"]
+    ), clean_payload
+    listing = git(repo, "worktree", "list", "--porcelain").stdout
+    remaining = [
+        line for line in listing.splitlines() if line.startswith("worktree ")
+    ]
+    assert len(remaining) == 2, listing
+
+
+# --------------------------------------------------------------------------
 # Entry point
 # --------------------------------------------------------------------------
 
@@ -1602,6 +1804,7 @@ def main() -> int:
         ("protected paths", check_protected_paths),
         ("feature_list merge driver", check_feature_list_merge_driver),
         ("deterministic git CLI", check_git_cli),
+        ("worktree CLI", check_worktree_cli),
     )
 
     with tempfile.TemporaryDirectory(prefix="harness-selftest-") as tmp:
@@ -1615,7 +1818,7 @@ def main() -> int:
         "generic/combined installs + docs exclusion + sync + vendor sync "
         "git-state warnings + recovery + strict gate + test-lock lifecycle + "
         "SDD invariants + effort lanes + parallel progress + protected paths + "
-        "feature_list merge driver + deterministic git CLI)"
+        "feature_list merge driver + deterministic git CLI + worktree CLI)"
     )
     return 0
 
