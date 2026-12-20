@@ -173,6 +173,10 @@ any slice or task batch without explicit user approval.
 - **TDD handoff and test-lock ownership**: `test-generator` alone edits tests
   and creates/recreates the lock; the leader verifies it and forwards
   `progress/tests_<feature>.md` by reference before launching `implementer`.
+- **Bounded interactive checks (see `review-checklist`):** wrap interactive
+  browser/server checks (`agent-browser eval`, dev-server smoke checks, etc.)
+  in an explicit shell timeout and confirm every spawned dev server, browser
+  daemon and background task is stopped before handing control back to the user.
 - **Pre-reviewer mechanical gate:** before delegating work to `reviewer`, run
   `harness preflight <feature>` (add `--target <repo>` when not in the target
   root). It fails closed on unchecked `tasks.md` items, `test-lock` verification
