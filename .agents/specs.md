@@ -129,7 +129,7 @@ authorized commits before its successor; its PR may stay unmerged. A blocked
 predecessor blocks its successors; one epic never runs in parallel.
 
 All mutations go through the machine-installed
-`harness git <prepare|commit|push|pr|sync-stack> ... --approved`
+`harness git <prepare|commit|push|pr|sync-stack|sync-main> ... --approved`
 (`bin/harness` in the source repo), each only with prior
 explicit user permission. The CLI fails closed on dirty trees, divergence,
 force-pushes, stash, reset, merges and unexpected stack shapes, and prints `OK`

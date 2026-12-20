@@ -16,7 +16,7 @@ queue or bitácora.
 - Five lean roles — `leader`, `spec-author`, `test-generator`, `implementer`,
   `reviewer` — and no `github-handler`.
 - Deterministic Git/GitHub CLI: `harness git
-  prepare|commit|push|pr|sync-stack ... --approved`, with mechanical
+  prepare|commit|push|pr|sync-stack|sync-main ... --approved`, with mechanical
   conventional-format validation and fail-closed safety.
 - Mechanical test integrity: `harness test-lock create|verify`, SHA-256
   baselines for `in_progress` features, and handoff forwarding by reference.

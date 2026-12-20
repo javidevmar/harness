@@ -88,7 +88,7 @@ harness defaults.
 
 ## Git
 
-- Only `harness git <prepare|commit|push|pr|sync-stack> ...
+- Only `harness git <prepare|commit|push|pr|sync-stack|sync-main> ...
   --approved` mutates git/GitHub state. Everyone else inspects read-only; the
   leader runs the CLI only with prior explicit user permission for that exact
   operation.
