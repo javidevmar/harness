@@ -873,22 +873,6 @@ def validate_feature_list(
                 for problem in verify_lock(root, name, progress_dir):
                     report.fail(f"{label}: test lock: {problem}")
 
-        if status == "done" and name_ok:
-            leftovers = [
-                f"{prefix}_{name}.md"
-                for prefix in ("spec", "tests", "impl", "review")
-                if (progress_dir / f"{prefix}_{name}.md").is_file()
-            ]
-            if (progress_dir / f"tests_{name}.lock.json").is_file():
-                leftovers.append(f"tests_{name}.lock.json")
-            if (progress_dir / "active" / f"{name}.md").is_file():
-                leftovers.append(f"active/{name}.md")
-            if leftovers:
-                report.fail(
-                    f"{label}: done feature still has per-feature progress "
-                    f"artifacts ({', '.join(leftovers)}); delete them when closing"
-                )
-
         if not sdd_flag or status not in {"spec_ready", "in_progress", "done"}:
             continue
         if not name_ok:
@@ -1004,6 +988,60 @@ def validate_progress(root: Path, config: dict[str, Any], report: Report) -> Non
                     report.fail(
                         f"{progress_dir.name}/active/{path.name} is empty"
                     )
+
+    if not queue_enabled(config):
+        return
+    feature_list_path = root / paths.get("feature_list", "feature_list.json")
+    try:
+        data = read_json(feature_list_path)
+    except (FileNotFoundError, ValueError):
+        return
+    if not isinstance(data, dict):
+        return
+    features = data.get("features")
+    if not isinstance(features, list):
+        return
+    statuses: dict[str, str] = {}
+    for feature in features:
+        if not isinstance(feature, dict):
+            continue
+        name = feature.get("name")
+        status = feature.get("status")
+        if isinstance(name, str) and isinstance(status, str):
+            statuses[name] = status
+
+    artifacts: list[tuple[Path, str]] = []
+    if progress_dir.is_dir():
+        for prefix in ("spec", "tests", "impl", "review"):
+            for path in sorted(progress_dir.glob(f"{prefix}_*.md")):
+                if path.is_file():
+                    artifacts.append((path, path.stem[len(prefix) + 1 :]))
+        for path in sorted(progress_dir.glob("tests_*.lock.json")):
+            if path.is_file():
+                name = path.name[len("tests_") : -len(".lock.json")]
+                artifacts.append((path, name))
+        active_dir = progress_dir / "active"
+        if active_dir.is_dir():
+            for path in sorted(active_dir.glob("*.md")):
+                if path.is_file():
+                    artifacts.append((path, path.stem))
+
+    allowed_statuses = {"spec_ready", "in_progress", "blocked"}
+    for path, name in artifacts:
+        status = statuses.get(name)
+        if status in allowed_statuses:
+            continue
+        relative = path.relative_to(root).as_posix()
+        if status is None:
+            report.fail(
+                f"{relative}: progress artifact for unknown feature '{name}' "
+                "(not in feature_list.json)"
+            )
+        else:
+            report.fail(
+                f"{relative}: progress artifact for {status} feature '{name}' "
+                "(allowed only for spec_ready, in_progress or blocked)"
+            )
 
 
 def _worktree_entries(root: Path) -> tuple[list[dict[str, str]], bool]:

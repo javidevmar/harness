@@ -49,8 +49,8 @@ python3 bin/validate.py [ROOT] [--run-checks] [--strict] [--check-protected-path
 | `validate_config(config, report, require_checks)` | Validates `project`, `harness_version >= 2`, unique valid `runners`, `checks`, `setup`, optional `worktree_copy` (non-empty relative path strings without `..`), `paths`, `agents` (`max_features_in_progress >= 1`, valid `roles`, `tier`, `model`, `provider`, string/bool `options`, and optional `tournament` with `enabled`, `candidates` in `1..3`, valid `efforts`, non-empty `profiles`), `sdd.default`, `feature_queue`, and optional `feature_source` (valid `type` and provider-required fields). |
 | `validate_feature_source(feature_source, report)` | Validates `feature_source.type` (`repo`, `obsidian-kanban`, `notion`, `jira`), requires `path` for `obsidian-kanban`, `database_id` for `notion`, `base_url` for `jira`, and checks optional string/provider fields and `status_map`/`field_map` shapes. |
 | `validate_opencode(root, report)` | Checks `opencode.json` is valid JSON and warns if `default_agent` is not `"leader"`. |
-| `validate_feature_list(root, config, report)` | Validates queue schema, unique positive IDs and `snake_case` names, valid statuses, `max_features_in_progress`, `effort` lanes (`quick` forbids `sdd: true` and requires `acceptance`), `in_progress` test locks, `done` transient-artifact cleanup, and SDD spec invariants (`requirements.md` `## R<n>` + `MUST`, `design.md` `## Slice` with `entry point`/`layers`/`demo`/`enabler`, `tasks.md` `T<n>` + all checked at `done`, and `tests.md` covering every `R<n>`). |
-| `validate_progress(root, config, report)` | Ensures `current.md` and `history.md` are non-empty, warns if `current.md` lacks `Feature in progress`, and checks `progress/active/*.md` are non-empty when `max_features_in_progress > 1`. |
+| `validate_feature_list(root, config, report)` | Validates queue schema, unique positive IDs and `snake_case` names, valid statuses, `max_features_in_progress`, `effort` lanes (`quick` forbids `sdd: true` and requires `acceptance`), `in_progress` test locks, and SDD spec invariants (`requirements.md` `## R<n>` + `MUST`, `design.md` `## Slice` with `entry point`/`layers`/`demo`/`enabler`, `tasks.md` `T<n>` + all checked at `done`, and `tests.md` covering every `R<n>`). |
+| `validate_progress(root, config, report)` | Ensures `current.md` and `history.md` are non-empty, warns if `current.md` lacks `Feature in progress`, and checks `progress/active/*.md` are non-empty when `max_features_in_progress > 1`. When the feature queue is enabled and `feature_list.json` is readable, fails on orphan transient progress artifacts (`progress/{spec,tests,impl,review}_<name>.md`, `progress/tests_<name>.lock.json`, `progress/active/<name>.md`) for `done`, `pending`, or unknown features; artifacts are allowed only for `spec_ready`, `in_progress`, and `blocked` features. |
 | `check_doctor_hygiene(root, config, report)` | Opt-in `--doctor-checks` warnings: placeholder `.agents/checkpoints-project.md`, linked worktrees via `git worktree list --porcelain` that are misplaced outside `<worktrees_root>/<repo_name>/`, missing/prunable, or branch-merged into the default branch, invalid/empty `agents.roles` `thought_level`/`variant` options, and `thought_level` drift versus `.agents/specs-project.md`. |
 | `matches_protected(path, pattern)` / `check_protected_paths(root, config, report)` | Matches `git status` paths against `agents.protected_paths` globs (including `dir/**` prefix matching). |
 
@@ -75,8 +75,9 @@ python3 bin/validate.py [ROOT] [--run-checks] [--strict] [--check-protected-path
     warnings under `--strict`.
 - **Fail-closed behavior**: Stops immediately if `harness.config.json` is
   missing or invalid JSON; fails if a vendored inherited file was edited, if a
-  locked test file changed, if a required check fails or times out, or if
-  `--run-checks` is used with empty `checks`.
+  locked test file changed, if a required check fails or times out, if a
+  transient progress artifact belongs to a `done`, `pending`, or unknown
+  feature, or if `--run-checks` is used with empty `checks`.
 
 ## Dependencies / Relationships
 

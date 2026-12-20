@@ -32,7 +32,8 @@ Before modifying `feature_list.json` or `progress/`, verify:
    `progress/tests_<name>.md`, `progress/impl_<name>.md`,
    `progress/review_<name>.md`, `progress/tests_<name>.lock.json` and
    `progress/active/<name>.md` (if present). The spec folder and history entry
-   are the durable record; `validate.py` rejects leftovers on `done` features.
+   are the durable record; `validate.py` rejects orphan progress artifacts for
+   `done`, `pending`, or unknown features.
 5. **Reset live state & verify clean worktrees**: in single-feature mode, reset
    `progress/current.md` to its clean template and next-step line. Inspect
    `harness worktree clean --dry-run --target .` (or `git worktree list`,
