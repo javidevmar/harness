@@ -105,6 +105,24 @@ harness git pr --title TITLE --body-file PATH [--base B] [--remote R] \
 
 - Validates `--title` against `CONVENTIONAL_RE` and requires `--body-file` to
   exist and be non-empty. Refuses detached `HEAD`.
+- Parent-branch guard (both non-stack and `--stack`): detects local
+  `feature/<parent>` branches (other than the current branch) that are ancestors
+  of `HEAD` but not ancestors of a local trunk branch (`development`/`main`/
+  `master`) and keeps the nearest parent(s). For each unmerged parent it fails
+  closed (`KO`) when:
+  - `<parent>` in the parent branch's `feature_list.json` (path from
+    `harness.config.json` `paths.feature_list`, default `feature_list.json`) is
+    missing or its `status` is not `"done"`.
+  - the parent branch tree still contains a transient `progress/` artifact
+    (`paths.progress`, default `progress`): `spec_<parent>.md`,
+    `tests_<parent>.md`, `impl_<parent>.md`, `review_<parent>.md`,
+    `tests_<parent>.lock.json`, or `active/<parent>.md`.
+  Without `--stack` and with an unmerged parent: a trunk `--base`
+  (`main`/`master`/`development`) fails closed with `KO: branch contains unmerged
+  commits from '<parent_branch>'; target '<parent_branch>' as --base or use
+  --stack`; targeting that parent `feature/<parent>` as `--base` requires an
+  open parent PR via `gh pr list --head <parent_branch> --state open --json
+  number,url` (fails closed when none exists).
 - Without `--stack`: requires `--base`; runs `gh pr create --base <base> --head <branch> --title <title> --body-file <path>`.
 - With `--stack`: requires `--remote`; runs `gh stack submit --auto --open --remote <remote>`
   (detecting exit code `9` when stacked PRs are disabled on the repo), finds
@@ -171,9 +189,11 @@ harness git sync-main [--remote R] [--branch B] [--target DIR] --approved [--jso
   predecessor divergence, multiple remotes without `--remote`, ambiguous base
   branch, invalid `--prefix`, non-conventional commit/PR title, empty staging
   area, protected branch push or creation, pushing to a branch whose PR is
-  already merged, missing/empty PR body file, disabled stacked PRs, stack
-  sync conflicts, and unmerged diverged local changes during `sync-main` all
-  return `KO` and exit `1`.
+  already merged, missing/empty PR body file, unmerged parent feature not
+  `done` or with leftover `progress/` artifacts, trunk `--base` over an unmerged
+  parent, parent `--base` without an open PR, disabled stacked PRs, stack sync
+  conflicts, and unmerged diverged local changes during `sync-main` all return
+  `KO` and exit `1`.
 
 ## Dependencies / Relationships
 

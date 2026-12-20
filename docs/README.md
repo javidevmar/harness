@@ -288,6 +288,12 @@ During feature delivery, every state-changing git/GitHub operation goes through
      --stack \
      --approved
    ```
+   Before opening (non-stack or `--stack`), `pr` fails closed if the branch sits
+   atop an unmerged local `feature/<parent>` that is not `done` in
+   `feature_list.json` or still has leftover `progress/` artifacts. Without
+   `--stack`, a trunk `--base` fails while an unmerged parent exists (target the
+   parent branch or use `--stack`), and a parent `--base` requires an open PR for
+   that parent branch.
 
 6. **Reconcile an epic stack after upstream changes or merges**:
    ```bash
