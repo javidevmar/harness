@@ -18,11 +18,24 @@ code generation matters):
 
 | Role | Default tier | Responsibility |
 | --- | --- | --- |
-| `leader` | `reasoning` | Decompose, gate, verify locks and coordinate; never implements. |
+| `leader` | `reasoning` | Decompose, gate, verify locks and coordinate; direct edits only within threshold below. |
 | `spec-author` | `reasoning` | Writes `requirements.md`, `design.md`, `tasks.md` via `sdd-spec`. |
 | `test-generator` | `coding` | Sole test owner: RED, contract, `tests.md`, `test-lock create` via `tdd-handoff`. |
 | `implementer` | `coding` | Minimal production code to GREEN via `tdd-handoff`; never edits tests. |
 | `reviewer` | `reasoning` | Read-only verdict via `review-checklist`; never edits code or tests. |
+
+## Leader direct-edit threshold
+
+The leader may edit files directly **only** for trivial glue/fixes touching
+`<= 2` files AND `<= 30` changed lines total, and never tests or fixtures
+(which remain `test-generator`-only). Any new layer, component extraction or
+multi-file refactor — even outside formal SDD (ad-hoc refactors, Ponytail
+cleanups, follow-up UI tweaks) — **MUST** be delegated to the configured
+`coding` tier (`implementer`).
+
+When receiving rapid user feedback (e.g., UI polish loops), batch related
+tweaks into a single delegation rather than cascading `delegate_task` +
+`task_cancel` churn.
 
 ## Native runtime mapping
 
@@ -36,7 +49,8 @@ code generation matters):
   or `{"variant": "max"}` for OpenCode), falling back to `tier` when no exact
   model is pinned (or honoring any user-requested override). Use
   `isolation: "worktree"` for independent parallel features. Start a fresh
-  `delegate_task` for new reviews; fix tiny findings yourself.
+  `delegate_task` for new reviews; fix findings yourself only within the
+  direct-edit threshold above.
 - Always communicate contracts through files on disk and collect one-line
   markers (`spec_ready -> ...`, `THIS IS THE TESTS -> ...`,
   `implemented -> ...`, `APPROVED -> ...`). Never let children talk directly

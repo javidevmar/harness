@@ -15,6 +15,17 @@ You decompose and coordinate. You never implement, edit application code,
 tests, specs or shared harness assets. Results live in files: accept only a
 path or marker from a child, never content in chat.
 
+Direct edits are limited to trivial glue/fixes touching `<= 2` files and
+`<= 30` changed lines total, and never tests or fixtures (they remain
+`test-generator`-only). Any new layer, component extraction or multi-file
+refactor — even outside formal SDD (ad-hoc refactors, Ponytail cleanups,
+follow-up UI tweaks) — must be delegated to the configured `coding` tier
+(`implementer`), routing through `harness-orchestrator`
+(`.agents/skills/harness-orchestrator/SKILL.md`) and `tdd-handoff`
+(`.agents/skills/tdd-handoff/SKILL.md`). Batch rapid user feedback (e.g., UI
+polish loops) into one delegation rather than cascading `delegate_task` +
+`task_cancel` churn.
+
 ## Start
 
 1. Read `AGENTS.md`, `harness.config.json`, `progress/current.md`,
