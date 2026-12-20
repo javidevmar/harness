@@ -1233,6 +1233,75 @@ def check_parallel(base: Path) -> None:
     )
 
 
+def check_orphan_progress(base: Path) -> None:
+    target = install_target(base, "orphan-progress", "generic", "link")
+    write_spec(target, 3, "spec_ready_feat")
+    set_features(
+        target,
+        [
+            feature(id=1, name="done_feat", sdd=False, status="done"),
+            feature(id=2, name="pending_feat", sdd=False, status="pending"),
+            feature(
+                id=3, name="spec_ready_feat", sdd=True, status="spec_ready"
+            ),
+            feature(id=4, name="in_progress_feat", sdd=False, status="in_progress"),
+            feature(
+                id=5,
+                name="blocked_feat",
+                sdd=False,
+                status="blocked",
+                notes="waiting on dependency",
+            ),
+        ],
+    )
+    valid_artifacts = (
+        "progress/spec_spec_ready_feat.md",
+        "progress/review_in_progress_feat.md",
+        "progress/impl_blocked_feat.md",
+        "progress/active/in_progress_feat.md",
+        "progress/active/blocked_feat.md",
+    )
+    for relative in valid_artifacts:
+        path = target / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# Feature artifact\n", encoding="utf-8")
+    must_run(validate(target))
+
+    orphans = (
+        (
+            "progress/impl_done_feat.md",
+            "done feature 'done_feat'",
+        ),
+        (
+            "progress/review_pending_feat.md",
+            "pending feature 'pending_feat'",
+        ),
+        (
+            "progress/spec_ghost_feat.md",
+            "unknown feature 'ghost_feat'",
+        ),
+        (
+            "progress/tests_ghost_feat.lock.json",
+            "unknown feature 'ghost_feat'",
+        ),
+        (
+            "progress/active/ghost_feat.md",
+            "unknown feature 'ghost_feat'",
+        ),
+    )
+    for relative, message in orphans:
+        path = target / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# Orphan artifact\n", encoding="utf-8")
+        result = must_fail(validate(target))
+        expect(result, relative)
+        expect(result, message)
+        path.unlink()
+        must_run(validate(target))
+    for relative in valid_artifacts:
+        (target / relative).unlink()
+
+
 # --------------------------------------------------------------------------
 # 7. Protected paths
 # --------------------------------------------------------------------------
@@ -2833,6 +2902,7 @@ def main() -> int:
         ("SDD invariants", check_sdd_invariants),
         ("effort lanes", check_efforts),
         ("parallel progress", check_parallel),
+        ("orphan progress validation", check_orphan_progress),
         ("protected paths", check_protected_paths),
         ("feature_list merge driver", check_feature_list_merge_driver),
         ("deterministic git CLI", check_git_cli),
@@ -2854,7 +2924,8 @@ def main() -> int:
         "generic/combined installs + optional project docs + docs exclusion + "
         "sync + vendor sync "
         "git-state warnings + recovery + strict gate + test-lock lifecycle + "
-        "preflight CLI + SDD invariants + effort lanes + parallel progress + protected paths + "
+        "preflight CLI + SDD invariants + effort lanes + parallel progress + "
+        "orphan progress + protected paths + "
         "feature_list merge driver + deterministic git CLI + git pr parent guard + "
         "git sync-main CLI + worktree CLI + doctor hygiene warnings + "
         "external feature sources)"
