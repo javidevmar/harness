@@ -23,11 +23,12 @@ flowchart TD
     B --> C["3. Maintain target: harness sync / harness doctor"]
     C --> D["4a. Prepare branch: harness git prepare --approved"]
     D --> E["4b. Lock tests: harness test-lock create & verify"]
-    E --> F["4c. Run gate: ./init.sh (runs validate.py --run-checks)"]
-    F --> G["4d. Commit: harness git commit --approved"]
-    G --> H["4e. Push & PR: harness git push / pr --approved"]
-    H --> I["4f. Epic stack sync: harness git sync-stack --approved"]
-    I --> S["4g. Align base after squash merge: harness git sync-main --approved"]
+    E --> P["4c. Preflight: harness preflight <feature>"]
+    P --> F["4d. Run gate: ./init.sh (runs validate.py --run-checks)"]
+    F --> G["4e. Commit: harness git commit --approved"]
+    G --> H["4f. Push & PR: harness git push / pr --approved"]
+    H --> I["4g. Epic stack sync: harness git sync-stack --approved"]
+    I --> S["4h. Align base after squash merge: harness git sync-main --approved"]
     S -.-> C
     C --> W["Worktree flow: harness worktree create / clean --approved"]
     A -. "Harness source repo only" .-> J["5. Self-verify: ./init.sh --strict --check-protected-paths"]
@@ -206,10 +207,19 @@ During feature delivery, every state-changing git/GitHub operation goes through
    # leader verifies lock before handing off to implementer
    harness test-lock verify user_login
 
+   # pre-reviewer mechanical preflight (tasks, lock coverage, ./init.sh --strict)
+   harness preflight user_login --target .
+
    # executable gate: validates structure, re-verifies in_progress locks, runs checks
    ./init.sh
    ./init.sh --strict --check-protected-paths
    ```
+   `harness preflight <feature>` gates delegation to `reviewer`: it fails when
+   any spec task is still `- [ ]`, when `test-lock verify` reports
+   discrepancies or a changed/untracked test file (under `tests/`, `test/`,
+   `__tests__/`, test-named files, or the feature's `tests.md`) is missing from
+   the lock manifest, or when `./init.sh --strict` fails. Use `--skip-init` to
+   skip the last check or `--json` for machine-readable output.
    `test-lock create` writes `revision: 1` and `recreations: []` on initial
    creation. It overwrites the manifest in place—there are no `--handoff` or
    `--overwrite` flags—and `progress/tests_<name>.md` and
@@ -345,6 +355,7 @@ flowchart LR
     CLI --> CONST["constants.py"]
     CLI --> INST["install.py"]
     CLI --> LOCK["test_lock.py"]
+    CLI --> PRE["preflight.py"]
     CLI --> GIT["git_ops.py"]
     CLI --> WT["worktree.py"]
     CLI --> MERGE["merge_driver.py"]
@@ -354,6 +365,7 @@ flowchart LR
     INST --> MERGE
     INST --> FILES["files.py"]
     FILES --> CONST
+    PRE --> LOCK
     INIT_SH["init.sh (target & source)"] --> VAL
     SELF["bin/selftest.py (offline tests)"] --> CLI_ENTRY
     SELF --> VAL
@@ -364,12 +376,13 @@ flowchart LR
 | --- | --- | --- |
 | `bin/harness` | Machine-level CLI | Executable entry point; disables bytecode, adds `bin/` to `sys.path`, calls `harness_lib.cli.main()`. |
 | `bin/harness_lib/__init__.py` | Machine-level CLI | Package marker for `harness_lib`. |
-| `bin/harness_lib/cli.py` | Machine-level CLI | Top-level `argparse` router (`init`, `sync`, `doctor`, `test-lock`, `git`, `merge-driver`, `worktree`, `features`). |
+| `bin/harness_lib/cli.py` | Machine-level CLI | Top-level `argparse` router (`init`, `sync`, `doctor`, `test-lock`, `preflight`, `git`, `merge-driver`, `worktree`, `features`). |
 | `bin/harness_lib/constants.py` | Machine-level CLI | Version, source paths, valid runners, template/shared file lists, deduplication helpers. |
 | `bin/harness_lib/files.py` | Machine-level CLI | Template rendering, copying, symlinking, and `.gitignore` / `.gitattributes` updates. |
 | `bin/harness_lib/install.py` | Machine-level CLI | Target `init`/`sync` orchestration, runner parsing, `.harness/VENDOR` hashes, mode detection, local merge-driver git config. |
 | `bin/harness_lib/merge_driver.py` | Machine-level CLI | Deterministic `feature_list.json` git merge driver keyed by feature `id`. |
 | `bin/harness_lib/test_lock.py` | Machine-level CLI | Creates and verifies SHA-256 test-handoff manifests (`progress/tests_<feature>.lock.json`). |
+| `bin/harness_lib/preflight.py` | Machine-level CLI | Pre-reviewer checks: checked spec tasks, full test-lock verification and changed-test coverage, and `./init.sh --strict`. |
 | `bin/harness_lib/git_ops.py` | Machine-level CLI | Deterministic, approval-gated `git` and `gh` / `gh-stack` operations. |
 | `bin/harness_lib/worktree.py` | Machine-level CLI | Deterministic worktree creation (`worktree_copy`, `setup`) and approved cleanup of clean merged/orphaned worktrees. |
 | `bin/harness_lib/feature_sources.py` | Machine-level CLI | Pluggable external feature sources (`obsidian-kanban`, `notion`, `jira`; `repo` default) with pull materialization and approval-gated push. |
@@ -390,6 +403,7 @@ flowchart LR
 - [`bin/harness_lib/install.py`](scripts/install.md) — Installation, sync, mode detection, and vendor manifest logic
 - [`bin/harness_lib/merge_driver.py`](scripts/merge_driver.md) — Deterministic `feature_list.json` git merge driver
 - [`bin/harness_lib/test_lock.py`](scripts/test_lock.md) — SHA-256 test-handoff lock creation and verification
+- [`bin/harness_lib/preflight.py`](scripts/preflight.md) — Pre-reviewer tasks, test-lock coverage, and strict init gate
 - [`bin/harness_lib/git_ops.py`](scripts/git_ops.md) — Approval-gated deterministic `git` and `gh` executor
 - [`bin/harness_lib/worktree.py`](scripts/worktree.md) — Worktree creation, local file copy, setup, and approved cleanup
 - [`bin/harness_lib/feature_sources.py`](scripts/feature_sources.md) — Pluggable external feature sources and queue sync

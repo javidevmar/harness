@@ -12,12 +12,16 @@ repository.
 
 ## 1. Mechanical prerequisite (do not re-check by hand)
 
-Run `./init.sh --strict` (and `validate.py --check-protected-paths` when
-applicable). A green run already proves required files, runner config, valid
-queue state, `## Slice` fields, `tests.md` requirement coverage, `test-lock`
-SHA-256 integrity, unchecked task detection and project checks. Stop and reject
-immediately if the gate is red; spend your review attention on semantic quality
-below.
+Before delegating `reviewer`, the leader runs `harness preflight <feature>`
+(add `--target <repo>` when needed), which checks every spec task is `[x]`,
+verifies the full `test-lock` manifest and that no changed/untracked test file
+is missing from it, and runs `./init.sh --strict`. Then run
+`./init.sh --strict` (and `validate.py --check-protected-paths` when
+applicable). A green preflight already proves required files, runner config,
+valid queue state, `## Slice` fields, `tests.md` requirement coverage,
+`test-lock` SHA-256 integrity, checked tasks and project checks. Stop and
+reject immediately if preflight or the gate is red; spend your review
+attention on semantic quality below.
 
 ## 2. Test quality and vertical slice
 

@@ -5,9 +5,9 @@ Source file: [`bin/harness_lib/cli.py`](../../bin/harness_lib/cli.py)
 ## Purpose
 
 Defines the `argparse` command tree and top-level command handlers for
-`harness`: `init`, `sync`, `doctor`, `test-lock`, `merge-driver`, the `git`
-subcommand group, the `worktree` subcommand group, and the `features`
-subcommand group.
+`harness`: `init`, `sync`, `doctor`, `test-lock`, `preflight`,
+`merge-driver`, the `git` subcommand group, the `worktree` subcommand group,
+and the `features` subcommand group.
 
 ## Where It Runs
 
@@ -83,6 +83,21 @@ overwrites the manifest in place (no `--handoff` or `--overwrite` flags;
 `progress/tests_<feature>.md` and `specs/<NNN>_<feature>/tests.md` are hashed
 automatically).
 
+### `harness preflight` (`preflight.register`)
+
+Registered by calling `preflight.register(sub)` (see
+[`preflight.md`](preflight.md)). Exposes:
+
+```bash
+harness preflight <feature> [--target DIR] [--skip-init] [--json]
+```
+
+Runs the pre-reviewer checks against `--target` (default `.`): checked
+`tasks.md` tasks, full `test-lock` verification plus changed-test coverage,
+and `./init.sh --strict` (unless `--skip-init`). Exits `0` when all pass or
+`1` when any check fails; `--json` emits a document with `status`
+(`"OK"`/`"KO"`) and an itemized `checks` array.
+
 ### `harness merge-driver`
 
 ```bash
@@ -136,7 +151,7 @@ harness features push [--target DIR] [--feature NAME] [--dry-run] \
   - `1` (or `SystemExit` message, exit `1`) on invalid flags, missing
     `--runners` in non-interactive mode, non-directory target, non-harness
     target on `sync`, invalid `runners` in `harness.config.json`, missing
-    validator on `doctor`, or test-lock errors.
+    validator on `doctor`, test-lock errors, or any failing `preflight` check.
   - For `doctor`, returns the exact exit code of `validate.py`.
 - **Output conventions**:
   - `test-lock create`: prints `OK: <path>` or `KO: <reason>`.
@@ -144,13 +159,15 @@ harness features push [--target DIR] [--feature NAME] [--dry-run] \
     lines followed by `KO: <N> test lock discrepancy(ies)`.
   - `git` subcommands: handled by `git_ops._emit()` (`OK` / `KO: <reason>` or
     JSON).
+  - `preflight`: prints itemized `[PASS]` / `[FAIL]` / `[SKIP]` check lines
+    and a final `OK:` / `KO:` line, or a pure JSON document with `--json`.
 
 ## Dependencies / Relationships
 
 - **Called by**: `bin/harness`.
-- **Calls**: `constants.py`, `install.py`, `test_lock.py`, `git_ops.py`,
-  `merge_driver.py`, `worktree.py`, `feature_sources.py`, and `validate.py`
-  (via `subprocess.run` in `cmd_doctor`).
+- **Calls**: `constants.py`, `install.py`, `test_lock.py`, `preflight.py`,
+  `git_ops.py`, `merge_driver.py`, `worktree.py`, `feature_sources.py`, and
+  `validate.py` (via `subprocess.run` in `cmd_doctor`).
 
 ## Related Docs
 
@@ -158,6 +175,7 @@ harness features push [--target DIR] [--feature NAME] [--dry-run] \
 - [`bin/harness`](harness.md)
 - [`bin/harness_lib/install.py`](install.md)
 - [`bin/harness_lib/test_lock.py`](test_lock.md)
+- [`bin/harness_lib/preflight.py`](preflight.md)
 - [`bin/harness_lib/git_ops.py`](git_ops.md)
 - [`bin/harness_lib/merge_driver.py`](merge_driver.md)
 - [`bin/harness_lib/worktree.py`](worktree.md)

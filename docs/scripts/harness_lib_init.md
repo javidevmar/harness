@@ -15,7 +15,7 @@ implementation package behind `bin/harness`.
 ## Key Exports / Modules
 
 `__init__.py` contains only the package docstring and defines no symbols. The
-package is organized into nine focused modules:
+package is organized into ten focused modules:
 
 | Module | Responsibility | Doc |
 | --- | --- | --- |
@@ -25,6 +25,7 @@ package is organized into nine focused modules:
 | `install.py` | Target `init`/`sync`, mode detection, vendor hashes, local merge-driver config | [`install.md`](install.md) |
 | `merge_driver.py` | Deterministic `feature_list.json` git merge driver | [`merge_driver.md`](merge_driver.md) |
 | `test_lock.py` | SHA-256 test-handoff lock creation and verification | [`test_lock.md`](test_lock.md) |
+| `preflight.py` | Pre-reviewer tasks, test-lock coverage, and strict init gate | [`preflight.md`](preflight.md) |
 | `git_ops.py` | Deterministic, approval-gated `git` and `gh` operations | [`git_ops.md`](git_ops.md) |
 | `worktree.py` | Deterministic worktree creation and approved cleanup | [`worktree.md`](worktree.md) |
 | `feature_sources.py` | Pluggable external feature sources and queue sync | [`feature_sources.md`](feature_sources.md) |
@@ -37,8 +38,8 @@ Not directly executable; imported as a package by `bin/harness`.
 
 - **Imported by**: `bin/harness` (via `from harness_lib.cli import main`).
 - **Contains**: `cli.py`, `constants.py`, `files.py`, `install.py`,
-  `merge_driver.py`, `test_lock.py`, `git_ops.py`, `worktree.py`,
-  `feature_sources.py`.
+  `merge_driver.py`, `test_lock.py`, `preflight.py`, `git_ops.py`,
+  `worktree.py`, `feature_sources.py`.
 
 ## Related Docs
 

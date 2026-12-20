@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import feature_sources, git_ops, merge_driver, worktree
+from . import feature_sources, git_ops, merge_driver, preflight, worktree
 from .constants import HARNESS_VERSION, ROOT, TEMPLATES, VALID_RUNNERS
 from .install import (
     detect_mode,
@@ -263,6 +263,7 @@ def main() -> int:
     merge_driver.register(sub)
     worktree.register(sub)
     feature_sources.register(sub)
+    preflight.register(sub)
 
     args = parser.parse_args()
     return args.func(args)
