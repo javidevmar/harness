@@ -167,6 +167,11 @@ During feature delivery, every state-changing git/GitHub operation goes through
      --files tests/test_login.py \
      --deleted tests/test_legacy_login.py
 
+   # recreating an existing lock requires --reason (records revision audit trail)
+   harness test-lock create user_login \
+     --files tests/test_login.py \
+     --reason "fix flaky fixture"
+
    # leader verifies lock before handing off to implementer
    harness test-lock verify user_login
 
@@ -174,6 +179,13 @@ During feature delivery, every state-changing git/GitHub operation goes through
    ./init.sh
    ./init.sh --strict --check-protected-paths
    ```
+   `test-lock create` writes `revision: 1` and `recreations: []` on initial
+   creation. It overwrites the manifest in place—there are no `--handoff` or
+   `--overwrite` flags—and `progress/tests_<name>.md` and
+   `specs/<NNN>_<name>/tests.md` are hashed automatically. Recreating an existing
+   lock belongs exclusively to `test-generator`, fails closed without a
+   non-empty `--reason "<why>"`, bumps `revision`, and appends the reason to
+   `recreations` for `reviewer` audit.
 
 3. **Create an atomic conventional commit** (after user approves the working tree):
    ```bash

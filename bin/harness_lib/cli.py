@@ -155,7 +155,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 def cmd_lock_create(args: argparse.Namespace) -> int:
     target = Path(args.target).expanduser().resolve()
     try:
-        path = create_lock(target, args.feature, args.files, args.deleted)
+        path = create_lock(
+            target, args.feature, args.files, args.deleted, reason=args.reason
+        )
     except ValueError as exc:
         print(f"KO: {exc}")
         return 1
@@ -222,11 +224,32 @@ def main() -> int:
     )
     lock_sub = lock.add_subparsers(dest="lock_command", required=True)
     lock_create = lock_sub.add_parser(
-        "create", help="hash the test files and write the lock"
+        "create",
+        help="hash the test files and write the lock",
+        description=(
+            "Hash the test files and write "
+            "progress/tests_<feature>.lock.json."
+        ),
+        epilog=(
+            "Flags: <feature> --files F [F ...] [--deleted D ...] "
+            "[--reason TEXT] [--target DIR]. "
+            "progress/tests_<feature>.md and specs/<NNN>_<feature>/tests.md "
+            "are hashed automatically (there are no --handoff or --overwrite "
+            "flags; create overwrites the manifest in place). Recreating an "
+            "existing lock requires --reason \"<why>\" and belongs exclusively "
+            "to test-generator."
+        ),
     )
     lock_create.add_argument("feature")
     lock_create.add_argument("--files", nargs="+", required=True)
     lock_create.add_argument("--deleted", nargs="+", default=[])
+    lock_create.add_argument(
+        "--reason",
+        help=(
+            "why test-generator is recreating an existing lock "
+            "(required when the lock already exists)"
+        ),
+    )
     lock_create.add_argument("--target", default=".")
     lock_create.set_defaults(func=cmd_lock_create)
     lock_verify = lock_sub.add_parser(

@@ -41,10 +41,19 @@ layout or filenames (`./init.sh` and review already handle those).
    | --- | --- | --- |
    | R1 | T1 | `test_login_ok` (`tests/test_login.py`) |
    ```
+   - When recreating an **existing** lock, `--reason "<why>"` is required,
+     increments `revision`, and appends `{"revision": <n>, "reason": "<why>"}`
+     to `recreations` for reviewer audit. Only `test-generator` may recreate a
+     lock.
 6. Seal the tests mechanically so `./init.sh` can verify them automatically:
    ```bash
-   harness test-lock create <name> --files <test-paths...> [--deleted <paths...>]
+   harness test-lock create <name> --files <test-paths...> [--deleted <paths...>] \
+     [--reason "<why>"]
    ```
+   `create` overwrites `progress/tests_<name>.lock.json` in place (there are no
+   `--handoff` or `--overwrite` flags); `progress/tests_<name>.md` and
+   `specs/<NNN>_<name>/tests.md` are hashed automatically when present. Initial
+   creation writes `revision: 1` and `recreations: []`.
 7. Return exactly one marker in chat:
    - `THIS IS THE TESTS -> progress/tests_<name>.md`
    - `REQUIREMENTS_MISSING -> progress/tests_<name>.md` (scope lacks a needed
@@ -86,7 +95,9 @@ resuming on `GATE_OPEN`.
 
 ## Corrections
 
-Route test defects or extra coverage through the leader back to `test-generator`,
-which updates the tests, re-runs RED, refreshes `tests.md` and recreates the
-lock before `implementer` resumes. Route production defects back to
-`implementer`. Never allow unsupervised agent-to-agent loops.
+Route test defects or extra coverage through the leader back to
+`test-generator`, which updates the tests, re-runs RED, refreshes `tests.md` and
+recreates the lock with `--reason "<why>"` (recording the audit trail) before
+`implementer` resumes. Lock recreation is exclusively `test-generator`'s
+ownership; `implementer` must never regenerate it. Route production defects
+back to `implementer`. Never allow unsupervised agent-to-agent loops.
