@@ -7,7 +7,8 @@ GitHub API calls and mutates no repository outside its scratch directories.
 Coverage is behavioral only: schema parsing, mandatory runner selection, every
 runner adapter in vendor/link modes, sync ownership and recovery, the strict
 gate, the test-lock lifecycle, validator invariants, effort lanes, parallel
-progress, protected paths and the approval-gated deterministic git CLI.
+progress, protected paths, the feature_list.json merge driver and the
+approval-gated deterministic git CLI.
 Documentation, layout and file names are verified by review, not by this test.
 
 Usage:
@@ -69,14 +70,25 @@ SLICE = (
 # --------------------------------------------------------------------------
 
 
-def run(args: list[Any], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def run(
+    args: list[Any],
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [str(item) for item in args],
         cwd=cwd,
+        env=env,
         stdin=subprocess.DEVNULL,
         text=True,
         capture_output=True,
     )
+
+
+def harness_path_env() -> dict[str, str]:
+    """Environment with harness source `bin/` on PATH for git merge drivers."""
+    path = f"{ROOT / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"
+    return {**os.environ, "PATH": path}
 
 
 def output(result: subprocess.CompletedProcess[str]) -> str:
@@ -89,9 +101,11 @@ def expect(result: subprocess.CompletedProcess[str], needle: str) -> None:
 
 
 def must_run(
-    args: list[Any], cwd: Path | None = None
+    args: list[Any],
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    result = run(args, cwd)
+    result = run(args, cwd, env)
     assert result.returncode == 0, (
         f"command failed ({result.returncode}): {' '.join(map(str, args))}\n"
         f"{output(result)}"
@@ -100,9 +114,11 @@ def must_run(
 
 
 def must_fail(
-    args: list[Any], cwd: Path | None = None
+    args: list[Any],
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    result = run(args, cwd)
+    result = run(args, cwd, env)
     assert result.returncode != 0, (
         f"command should have failed: {' '.join(map(str, args))}\n"
         f"{output(result)}"
@@ -234,8 +250,12 @@ def init_sh(target: Path, *flags: str) -> list[Any]:
     return ["bash", target / "init.sh", *flags]
 
 
-def git(target: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return must_run(["git", *args], cwd=target)
+def git(
+    target: Path,
+    *args: str,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return must_run(["git", *args], cwd=target, env=env)
 
 
 def write_spec(
@@ -1091,7 +1111,206 @@ def check_protected_paths(base: Path) -> None:
 
 
 # --------------------------------------------------------------------------
-# 8. Deterministic git CLI (offline bare remote + clone)
+# 8. feature_list.json merge driver
+# --------------------------------------------------------------------------
+
+
+def check_feature_list_merge_driver(base: Path) -> None:
+    rule = "feature_list.json merge=harness-feature-list"
+    driver = "harness merge-driver feature-list %O %A %B"
+
+    # init and sync configure .gitattributes and local git config in a repo.
+    target = base / "merge-driver-repo"
+    target.mkdir()
+    git(target, "init", "-b", "main")
+    git(target, "config", "user.name", "Harness Test")
+    git(target, "config", "user.email", "test@example.invalid")
+    must_run(
+        [
+            PYTHON,
+            HARNESS,
+            "init",
+            target,
+            "--name",
+            "merge-driver",
+            "--description",
+            "Demo project",
+            "--mode",
+            "vendor",
+            "--runners",
+            "generic",
+        ]
+    )
+    set_checks(target)
+    set_features(
+        target,
+        [
+            feature(id=1, name="first", title="First", status="pending"),
+            feature(id=2, name="second", title="Second", status="pending"),
+        ],
+    )
+
+    attributes = target / ".gitattributes"
+    assert attributes.is_file(), "init did not create .gitattributes"
+    assert rule in attributes.read_text(encoding="utf-8").splitlines()
+    assert git(
+        target, "config", "--local", "--get", "merge.harness-feature-list.name"
+    ).stdout.strip() == "Harness feature_list.json merge driver"
+    assert git(
+        target, "config", "--local", "--get", "merge.harness-feature-list.driver"
+    ).stdout.strip() == driver
+
+    # sync preserves existing .gitattributes content, avoids duplicates and
+    # re-applies missing git config.
+    with attributes.open("a", encoding="utf-8") as handle:
+        handle.write("*.png binary\n")
+    git(target, "config", "--local", "--unset", "merge.harness-feature-list.driver")
+    sync(target)
+    lines = attributes.read_text(encoding="utf-8").splitlines()
+    assert lines.count(rule) == 1, lines
+    assert "*.png binary" in lines, lines
+    assert git(
+        target, "config", "--local", "--get", "merge.harness-feature-list.driver"
+    ).stdout.strip() == driver
+    sync(target)
+    lines = attributes.read_text(encoding="utf-8").splitlines()
+    assert lines.count(rule) == 1, lines
+    assert "*.png binary" in lines, lines
+
+    # Non-git targets still get .gitattributes and skip git config cleanly.
+    non_git = base / "merge-driver-nongit"
+    non_git.mkdir()
+    must_run(
+        [
+            PYTHON,
+            HARNESS,
+            "init",
+            non_git,
+            "--name",
+            "non-git",
+            "--description",
+            "Demo project",
+            "--mode",
+            "link",
+            "--runners",
+            "generic",
+        ]
+    )
+    assert rule in (non_git / ".gitattributes").read_text(
+        encoding="utf-8"
+    ).splitlines()
+
+    git(target, "add", "-A")
+    git(target, "commit", "-m", "chore: baseline")
+
+    # Two branches append different features, advance the same status and edit
+    # different fields of the same feature: merge cleanly with status precedence.
+    git(target, "checkout", "-b", "feature/a")
+    data = read_json(target / "feature_list.json")
+    data["features"][0]["status"] = "in_progress"
+    data["features"][1]["title"] = "Second A"
+    data["features"].append(feature(id=3, name="gamma", title="Gamma"))
+    write_json(target / "feature_list.json", data)
+    git(target, "add", "feature_list.json")
+    git(target, "commit", "-m", "feat: branch a")
+
+    git(target, "checkout", "main")
+    git(target, "checkout", "-b", "feature/b")
+    data = read_json(target / "feature_list.json")
+    data["features"][0]["status"] = "done"
+    data["features"][1]["acceptance"] = ["changed by b"]
+    data["features"].append(feature(id=4, name="delta", title="Delta"))
+    write_json(target / "feature_list.json", data)
+    git(target, "add", "feature_list.json")
+    git(target, "commit", "-m", "feat: branch b")
+
+    git(target, "checkout", "feature/a")
+    git(
+        target,
+        "merge",
+        "--no-edit",
+        "feature/b",
+        env=harness_path_env(),
+    )
+    merged_text = (target / "feature_list.json").read_text(encoding="utf-8")
+    assert merged_text.endswith("\n")
+    merged = read_json(target / "feature_list.json")
+    assert [item["id"] for item in merged["features"]] == [1, 2, 3, 4]
+    by_id = {item["id"]: item for item in merged["features"]}
+    assert by_id[1]["status"] == "done", by_id[1]
+    assert by_id[2]["title"] == "Second A", by_id[2]
+    assert by_id[2]["acceptance"] == ["changed by b"], by_id[2]
+    assert by_id[3]["name"] == "gamma"
+    assert by_id[4]["name"] == "delta"
+
+    # Rebase another branch onto feature/a: appends and status precedence merge.
+    git(target, "checkout", "main")
+    git(target, "checkout", "-b", "feature/c")
+    data = read_json(target / "feature_list.json")
+    data["features"][0]["status"] = "spec_ready"
+    data["features"].append(feature(id=5, name="epsilon", title="Epsilon"))
+    write_json(target / "feature_list.json", data)
+    git(target, "add", "feature_list.json")
+    git(target, "commit", "-m", "feat: branch c")
+    must_run(
+        ["git", "rebase", "feature/a"], cwd=target, env=harness_path_env()
+    )
+    rebased = read_json(target / "feature_list.json")
+    assert [item["id"] for item in rebased["features"]] == [1, 2, 3, 4, 5]
+    assert rebased["features"][0]["status"] == "done"
+
+    # A true conflict on the same non-status field fails closed without
+    # corrupting <ours>, and git surfaces a regular merge conflict.
+    conflict = base / "merge-driver-conflict"
+    conflict.mkdir()
+    base_file = conflict / "base.json"
+    ours_file = conflict / "ours.json"
+    theirs_file = conflict / "theirs.json"
+    write_json(base_file, [feature(id=1, title="Base")])
+    write_json(ours_file, [feature(id=1, title="Ours")])
+    write_json(theirs_file, [feature(id=1, title="Theirs")])
+    original_ours = ours_file.read_bytes()
+    failed = must_fail(
+        [
+            PYTHON,
+            HARNESS,
+            "merge-driver",
+            "feature-list",
+            base_file,
+            ours_file,
+            theirs_file,
+        ]
+    )
+    expect(failed, "conflicting values for feature 1 field 'title'")
+    assert ours_file.read_bytes() == original_ours, "driver corrupted <ours>"
+
+    git(target, "checkout", "main")
+    git(target, "checkout", "-b", "feature/d")
+    data = read_json(target / "feature_list.json")
+    data["features"][0]["title"] = "Title D"
+    write_json(target / "feature_list.json", data)
+    git(target, "add", "feature_list.json")
+    git(target, "commit", "-m", "feat: branch d")
+    git(target, "checkout", "main")
+    git(target, "checkout", "-b", "feature/e")
+    data = read_json(target / "feature_list.json")
+    data["features"][0]["title"] = "Title E"
+    write_json(target / "feature_list.json", data)
+    git(target, "add", "feature_list.json")
+    git(target, "commit", "-m", "feat: branch e")
+    git(target, "checkout", "feature/d")
+    merge_conflict = run(
+        ["git", "merge", "--no-edit", "feature/e"],
+        cwd=target,
+        env=harness_path_env(),
+    )
+    assert merge_conflict.returncode != 0, output(merge_conflict)
+    expect(merge_conflict, "CONFLICT")
+    git(target, "merge", "--abort")
+
+
+# --------------------------------------------------------------------------
+# 9. Deterministic git CLI (offline bare remote + clone)
 # --------------------------------------------------------------------------
 
 
@@ -1381,6 +1600,7 @@ def main() -> int:
         ("effort lanes", check_efforts),
         ("parallel progress", check_parallel),
         ("protected paths", check_protected_paths),
+        ("feature_list merge driver", check_feature_list_merge_driver),
         ("deterministic git CLI", check_git_cli),
     )
 
@@ -1395,7 +1615,7 @@ def main() -> int:
         "generic/combined installs + docs exclusion + sync + vendor sync "
         "git-state warnings + recovery + strict gate + test-lock lifecycle + "
         "SDD invariants + effort lanes + parallel progress + protected paths + "
-        "deterministic git CLI)"
+        "feature_list merge driver + deterministic git CLI)"
     )
     return 0
 

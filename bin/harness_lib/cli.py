@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import git_ops
+from . import git_ops, merge_driver
 from .constants import HARNESS_VERSION, ROOT, TEMPLATES, VALID_RUNNERS
 from .install import (
     detect_mode,
@@ -237,6 +237,7 @@ def main() -> int:
     lock_verify.set_defaults(func=cmd_lock_verify)
 
     git_ops.register(sub)
+    merge_driver.register(sub)
 
     args = parser.parse_args()
     return args.func(args)

@@ -27,6 +27,7 @@ harness sync [TARGET]
 harness doctor [TARGET] [--run-checks] [--strict]
 harness test-lock create <feature> --files F [F ...] [--deleted D ...] [--target DIR]
 harness test-lock verify <feature> [--target DIR]
+harness merge-driver feature-list <base> <ours> <theirs>
 harness git <prepare|commit|push|pr|sync-stack> ... --approved [--json]
 ```
 
@@ -57,4 +58,5 @@ What `bin/harness` itself does before calling `main()`:
 
 - [CLI Overview & End-to-End Flow](../README.md)
 - [`bin/harness_lib/cli.py`](cli.md)
+- [`bin/harness_lib/merge_driver.py`](merge_driver.md)
 - [`bin/harness_lib/__init__.py`](harness_lib_init.md)

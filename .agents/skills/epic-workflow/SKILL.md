@@ -62,6 +62,17 @@ Always read the CLI's `OK` / `KO: <reason>` output, verify repository state
 read-only (`git status`, `gh pr view`) and record branch/SHA/PR evidence in the
 bitácora.
 
+## `feature_list.json` merge driver
+
+`harness init` and `harness sync` add `feature_list.json merge=harness-feature-list`
+to `.gitattributes` and, when the target is a git repository, configure the local
+`merge.harness-feature-list` driver (`harness merge-driver feature-list %O %A %B`).
+It merges features by ascending `id`, keeps additions/removals and single-side
+edits, applies status precedence (`done` > `in_progress` > `spec_ready` >
+`blocked` > `pending`), and fails closed on real same-field conflicts so git
+still surfaces them. Commit `.gitattributes` with the target so the driver is
+available on every branch and worktree; sync re-applies the rule and config.
+
 ## Stack details and native host tools
 
 - Read `.agents/skills/gh-stack/SKILL.md` for non-interactive `gh stack` flags

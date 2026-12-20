@@ -29,7 +29,8 @@ runner validation, install-mode detection, divergent-file warnings, and
 | `warn_vendor_sync_git_state(target, config=None)` | Read-only git inspection used before vendor `sync` (never mutates git; silently no-ops outside a git worktree or when `git` is missing). Prints a non-blocking `[warn]` when the current branch is protected (`main`, `master`, `development`, plus `git.protected_branches` from `config`) or when `git status --porcelain` reports uncommitted changes. |
 | `warn_divergent_shared(target, runners)` | Compares vendored inherited files against `ROOT` and prints `[warn]` lines listing modified files and their `-project.md` siblings before `sync` overwrites them. |
 | `install_shared(target, mode, runners, force_shared)` | Refuses any path matching `is_excluded_source_path()`. In `link` mode, links `.harness -> ROOT`, symlinks active shared pairs, and runs `cleanup_obsolete_link_shared()`. In `vendor` mode, reads the previous manifest, copies active shared pairs plus `_harness_payload()` (`bin/validate.py` and `schema/*.json` only), deletes legacy `.harness/bin/harness` / `harness_lib/`, runs `cleanup_obsolete_vendor_shared()`, and writes `.harness/VENDOR`. |
-| `install(target, mode, runners, name, description, force_project, force_shared, with_optional)` | Orchestrates a full target install or sync: renders `PROJECT_TEMPLATES`, `RUNNER_TEMPLATES`, `PROJECT_DOC_TEMPLATES` (siblings), copies `specs/_template`, writes requested `--with` optional docs, calls `install_shared()`, calls `ensure_gitignore()`, and ensures `init.sh` is executable (`chmod +x`). |
+| `configure_feature_list_merge_driver(target)` | When `target` is inside a git worktree (detected with `git -C target rev-parse --is-inside-work-tree`; silently no-ops outside git or when `git` is missing), idempotently sets repository-local `merge.harness-feature-list.name` and `merge.harness-feature-list.driver = harness merge-driver feature-list %O %A %B`, printing `[config] <key>` only when changed. |
+| `install(target, mode, runners, name, description, force_project, force_shared, with_optional)` | Orchestrates a full target install or sync: renders `PROJECT_TEMPLATES`, `RUNNER_TEMPLATES`, `PROJECT_DOC_TEMPLATES` (siblings), copies `specs/_template`, writes requested `--with` optional docs, calls `install_shared()`, calls `ensure_gitignore()`, `ensure_gitattributes()` and `configure_feature_list_merge_driver()`, and ensures `init.sh` is executable (`chmod +x`). |
 | `detect_mode(target)` | Returns `"self"` (`target == ROOT`), `"link"` (`.harness` is a symlink), `"vendor"` (`.harness/VENDOR` or legacy `.harness/bin/validate.py` exists), or `None`. |
 | `read_config(target)` | Safely reads `<target>/harness.config.json`, returning `{}` if missing or unreadable. |
 
@@ -45,8 +46,8 @@ can never be copied or linked into targets, and `<target>/docs/` or
 ## Inputs, Outputs & Exit Codes / Failure Modes
 
 - **Outputs**: Prints installation header, file operations (`[create]`,
-  `[copy]`, `[link]`, `[skip]`, `[clean]`, `[warn]`), and writes
-  `.harness/VENDOR` in vendor mode.
+  `[copy]`, `[link]`, `[skip]`, `[clean]`, `[write]`, `[config]`, `[warn]`),
+  and writes `.harness/VENDOR` in vendor mode.
 - **Fail-closed errors (`SystemExit`)**:
   - Empty or unknown `--runners` value.
   - Unknown `--with` optional doc name.
@@ -58,7 +59,8 @@ can never be copied or linked into targets, and `<target>/docs/` or
 ## Dependencies / Relationships
 
 - **Called by**: `cli.py` (`cmd_init`, `cmd_sync`).
-- **Calls**: `constants.py` and `files.py`.
+- **Calls**: `constants.py`, `files.py`, and `merge_driver.py` (shared driver
+  constants).
 
 ## Related Docs
 
@@ -66,3 +68,4 @@ can never be copied or linked into targets, and `<target>/docs/` or
 - [`bin/harness_lib/cli.py`](cli.md)
 - [`bin/harness_lib/constants.py`](constants.md)
 - [`bin/harness_lib/files.py`](files.md)
+- [`bin/harness_lib/merge_driver.py`](merge_driver.md)

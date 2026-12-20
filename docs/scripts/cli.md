@@ -5,8 +5,8 @@ Source file: [`bin/harness_lib/cli.py`](../../bin/harness_lib/cli.py)
 ## Purpose
 
 Defines the `argparse` command tree and top-level command handlers for
-`harness`: `init`, `sync`, `doctor`, `test-lock`, and the `git` subcommand
-group.
+`harness`: `init`, `sync`, `doctor`, `test-lock`, `merge-driver`, and the `git`
+subcommand group.
 
 ## Where It Runs
 
@@ -71,6 +71,17 @@ harness test-lock verify <feature> [--target DIR]
 Calls `test_lock.create_lock()` or `test_lock.verify_lock()` against `--target`
 (default `.`).
 
+### `harness merge-driver`
+
+```bash
+harness merge-driver feature-list <base> <ours> <theirs>
+```
+
+Registered by calling `merge_driver.register(sub)` (see
+[`merge_driver.md`](merge_driver.md)). Maps git's `%O %A %B` merge-driver
+placeholders to the deterministic `feature_list.json` merge and returns exit
+`0` on clean merge or `1` on fail-closed conflict.
+
 ### `harness git`
 
 Registered by calling `git_ops.register(sub)` (see [`git_ops.md`](git_ops.md)).
@@ -102,8 +113,8 @@ Registered by calling `git_ops.register(sub)` (see [`git_ops.md`](git_ops.md)).
 ## Dependencies / Relationships
 
 - **Called by**: `bin/harness`.
-- **Calls**: `constants.py`, `install.py`, `test_lock.py`, `git_ops.py`, and
-  `validate.py` (via `subprocess.run` in `cmd_doctor`).
+- **Calls**: `constants.py`, `install.py`, `test_lock.py`, `git_ops.py`,
+  `merge_driver.py`, and `validate.py` (via `subprocess.run` in `cmd_doctor`).
 
 ## Related Docs
 
@@ -112,3 +123,4 @@ Registered by calling `git_ops.register(sub)` (see [`git_ops.md`](git_ops.md)).
 - [`bin/harness_lib/install.py`](install.md)
 - [`bin/harness_lib/test_lock.py`](test_lock.md)
 - [`bin/harness_lib/git_ops.py`](git_ops.md)
+- [`bin/harness_lib/merge_driver.py`](merge_driver.md)

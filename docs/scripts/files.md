@@ -6,7 +6,8 @@ Source file: [`bin/harness_lib/files.py`](../../bin/harness_lib/files.py)
 
 Provides safe, reusable filesystem primitives for the harness installer:
 template placeholder rendering, project file creation, copy/symlink operations
-with overwrite guards, `.harness` symlink management, and `.gitignore` updates.
+with overwrite guards, `.harness` symlink management, and `.gitignore` /
+`.gitattributes` updates.
 
 ## Where It Runs
 
@@ -26,6 +27,7 @@ with overwrite guards, `.harness` symlink management, and `.gitignore` updates.
 | `make_symlink(src, dst, force)` | Creates a relative symlink `dst -> src.resolve()`. No-op if already pointing at the exact target; automatically refreshes stale symlinks; skips existing real files unless `force=True`; refuses to replace a directory. Prints `[link]` or `[skip]`. |
 | `ensure_harness_symlink(target)` | Creates or refreshes `<target>/.harness` as a relative symlink to `ROOT`. Refuses to overwrite a real `.harness/` directory (directs user to `--mode vendor` or manual removal). |
 | `ensure_gitignore(target, mode)` | In `link` mode, appends `.harness/` to `<target>/.gitignore` if not already present (`[write]`). In `vendor` mode, prints `[warn]` if `.gitignore` still ignores `.harness/`. |
+| `ensure_gitattributes(target)` | Idempotently ensures `<target>/.gitattributes` contains `feature_list.json merge=harness-feature-list` (preserving existing content and avoiding duplicates), printing `[write]` when it appends the rule. |
 
 ## Inputs, Outputs & Exit Codes / Failure Modes
 
@@ -40,11 +42,13 @@ with overwrite guards, `.harness` symlink management, and `.gitignore` updates.
 ## Dependencies / Relationships
 
 - **Imported by**: `install.py`.
-- **Imports**: `constants.py` (`HARNESS_VERSION`, `ROOT`) and Python stdlib
-  (`json`, `os`, `shutil`, `datetime`, `pathlib`).
+- **Imports**: `constants.py` (`HARNESS_VERSION`, `ROOT`), `merge_driver.py`
+  (`GITATTRIBUTES_RULE`) and Python stdlib (`json`, `os`, `shutil`, `datetime`,
+  `pathlib`).
 
 ## Related Docs
 
 - [CLI Overview & End-to-End Flow](../README.md)
 - [`bin/harness_lib/install.py`](install.md)
 - [`bin/harness_lib/constants.py`](constants.md)
+- [`bin/harness_lib/merge_driver.py`](merge_driver.md)

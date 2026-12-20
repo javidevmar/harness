@@ -26,11 +26,18 @@ from .constants import (
 from .files import (
     copy_file,
     copy_tree,
+    ensure_gitattributes,
     ensure_gitignore,
     ensure_harness_symlink,
     make_symlink,
     write_project_sibling,
     write_project_template,
+)
+from .merge_driver import (
+    GIT_CONFIG_DRIVER_KEY,
+    GIT_CONFIG_DRIVER_VALUE,
+    GIT_CONFIG_NAME_KEY,
+    GIT_CONFIG_NAME_VALUE,
 )
 
 # Inherited docs a project extends through a project-owned sibling file.
@@ -358,6 +365,46 @@ def install_shared(
     write_vendor_marker(target, runners)
 
 
+def configure_feature_list_merge_driver(target: Path) -> None:
+    """Configure the repository-local merge driver when target is a git repo."""
+    try:
+        inside = subprocess.run(
+            ["git", "-C", str(target), "rev-parse", "--is-inside-work-tree"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return
+    if inside.returncode != 0 or inside.stdout.strip() != "true":
+        return
+
+    settings = (
+        (GIT_CONFIG_NAME_KEY, GIT_CONFIG_NAME_VALUE),
+        (GIT_CONFIG_DRIVER_KEY, GIT_CONFIG_DRIVER_VALUE),
+    )
+    for key, value in settings:
+        current = subprocess.run(
+            ["git", "-C", str(target), "config", "--local", "--get", key],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if current.returncode == 0 and current.stdout.strip() == value:
+            continue
+        updated = subprocess.run(
+            ["git", "-C", str(target), "config", "--local", key, value],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if updated.returncode == 0:
+            print(f"[config] {key}")
+        else:
+            detail = ((updated.stderr or "") + (updated.stdout or "")).strip()
+            print(f"[warn]   could not set git config {key}: {detail}")
+
+
 def install(
     target: Path,
     mode: str,
@@ -422,6 +469,8 @@ def install(
 
     install_shared(target, mode, runners, force_shared)
     ensure_gitignore(target, mode)
+    ensure_gitattributes(target)
+    configure_feature_list_merge_driver(target)
 
     init_path = target / "init.sh"
     if init_path.exists():

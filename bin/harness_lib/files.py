@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 
 from .constants import HARNESS_VERSION, ROOT
+from .merge_driver import GITATTRIBUTES_RULE
 
 
 def render(
@@ -171,3 +172,15 @@ def ensure_gitignore(target: Path, mode: str) -> None:
             "[warn]   .gitignore still ignores .harness/; "
             "remove it to commit the vendored harness"
         )
+
+
+def ensure_gitattributes(target: Path) -> None:
+    path = target / ".gitattributes"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    if any(line.strip() == GITATTRIBUTES_RULE for line in lines):
+        return
+    with path.open("a", encoding="utf-8") as handle:
+        if lines and lines[-1].strip():
+            handle.write("\n")
+        handle.write(GITATTRIBUTES_RULE + "\n")
+    print(f"[write]  .gitattributes ({GITATTRIBUTES_RULE})")
