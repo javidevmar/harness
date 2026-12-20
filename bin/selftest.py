@@ -548,6 +548,17 @@ def check_generic(base: Path) -> None:
     must_run(init_sh(target, "--strict"))
 
 
+def check_optional_project_docs(base: Path) -> None:
+    target = install_target(base, "optional-docs-vendor")
+    for relative in (".agents/style.md", ".agents/status.md"):
+        assert_file(target, relative)
+        (target / relative).unlink()
+    passed = must_run(validate(target, "--strict"))
+    expect(passed, "harness ready (0 warning(s))")
+    assert "[FAIL]" not in output(passed), output(passed)
+    assert "[WARN]" not in output(passed), output(passed)
+
+
 def check_combined(base: Path) -> None:
     target = install_target(
         base, "combined-vendor", "t3-code,antigravity,opencode", "vendor"
@@ -2812,6 +2823,7 @@ def main() -> int:
         ("antigravity link install", check_antigravity_link),
         ("opencode vendor and link installs", check_opencode),
         ("generic install", check_generic),
+        ("optional project docs", check_optional_project_docs),
         ("combined runner install", check_combined),
         ("docs excluded from targets", check_docs_excluded),
         ("obsolete file cleanup on sync", check_obsolete_cleanup),
@@ -2839,7 +2851,8 @@ def main() -> int:
 
     print(
         "selftest: OK (schema + runner selection + t3-code/antigravity/opencode/"
-        "generic/combined installs + docs exclusion + sync + vendor sync "
+        "generic/combined installs + optional project docs + docs exclusion + "
+        "sync + vendor sync "
         "git-state warnings + recovery + strict gate + test-lock lifecycle + "
         "preflight CLI + SDD invariants + effort lanes + parallel progress + protected paths + "
         "feature_list merge driver + deterministic git CLI + git pr parent guard + "
