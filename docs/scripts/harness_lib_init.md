@@ -15,14 +15,15 @@ implementation package behind `bin/harness`.
 ## Key Exports / Modules
 
 `__init__.py` contains only the package docstring and defines no symbols. The
-package is organized into six focused modules:
+package is organized into seven focused modules:
 
 | Module | Responsibility | Doc |
 | --- | --- | --- |
 | `cli.py` | Argument parsing and top-level command dispatch | [`cli.md`](cli.md) |
 | `constants.py` | Version, paths, valid runners, and asset lists | [`constants.md`](constants.md) |
-| `files.py` | Template rendering, copy/symlink, and `.gitignore` helpers | [`files.md`](files.md) |
-| `install.py` | Target `init`/`sync`, mode detection, and vendor hashes | [`install.md`](install.md) |
+| `files.py` | Template rendering, copy/symlink, `.gitignore` and `.gitattributes` helpers | [`files.md`](files.md) |
+| `install.py` | Target `init`/`sync`, mode detection, vendor hashes, local merge-driver config | [`install.md`](install.md) |
+| `merge_driver.py` | Deterministic `feature_list.json` git merge driver | [`merge_driver.md`](merge_driver.md) |
 | `test_lock.py` | SHA-256 test-handoff lock creation and verification | [`test_lock.md`](test_lock.md) |
 | `git_ops.py` | Deterministic, approval-gated `git` and `gh` operations | [`git_ops.md`](git_ops.md) |
 
@@ -34,7 +35,7 @@ Not directly executable; imported as a package by `bin/harness`.
 
 - **Imported by**: `bin/harness` (via `from harness_lib.cli import main`).
 - **Contains**: `cli.py`, `constants.py`, `files.py`, `install.py`,
-  `test_lock.py`, `git_ops.py`.
+  `merge_driver.py`, `test_lock.py`, `git_ops.py`.
 
 ## Related Docs
 

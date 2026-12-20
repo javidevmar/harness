@@ -101,6 +101,13 @@ harness sync /path/to/target
   non-blocking `[warn]` lines when the target is on a protected branch (`main`,
   `master`, `development`, or `git.protected_branches`) or has uncommitted
   changes. It still refreshes shared assets and exits `0`.
+- Both `init` and `sync` idempotently ensure `.gitattributes` contains
+  `feature_list.json merge=harness-feature-list` (preserving existing content)
+  and, when the target is inside a git repository, configure the repository-local
+  merge driver (`merge.harness-feature-list.name` and
+  `merge.harness-feature-list.driver = harness merge-driver feature-list %O %A %B`).
+  Non-git targets skip the git config step cleanly. Commit `.gitattributes` so
+  branch merges/rebases use the driver.
 - Recommended vendor upgrade workflow: update the default branch → create a
   dedicated `chore/<name>` branch with
   `harness git prepare sync_harness --prefix chore --approved` → run
@@ -238,8 +245,10 @@ flowchart LR
     CLI --> INST["install.py"]
     CLI --> LOCK["test_lock.py"]
     CLI --> GIT["git_ops.py"]
+    CLI --> MERGE["merge_driver.py"]
     CLI -. "doctor (subprocess)" .-> VAL["bin/validate.py (standalone)"]
     INST --> CONST
+    INST --> MERGE
     INST --> FILES["files.py"]
     FILES --> CONST
     INIT_SH["init.sh (target & source)"] --> VAL
@@ -252,10 +261,11 @@ flowchart LR
 | --- | --- | --- |
 | `bin/harness` | Machine-level CLI | Executable entry point; disables bytecode, adds `bin/` to `sys.path`, calls `harness_lib.cli.main()`. |
 | `bin/harness_lib/__init__.py` | Machine-level CLI | Package marker for `harness_lib`. |
-| `bin/harness_lib/cli.py` | Machine-level CLI | Top-level `argparse` router (`init`, `sync`, `doctor`, `test-lock`, `git`). |
+| `bin/harness_lib/cli.py` | Machine-level CLI | Top-level `argparse` router (`init`, `sync`, `doctor`, `test-lock`, `git`, `merge-driver`). |
 | `bin/harness_lib/constants.py` | Machine-level CLI | Version, source paths, valid runners, template/shared file lists, deduplication helpers. |
-| `bin/harness_lib/files.py` | Machine-level CLI | Template rendering, copying, symlinking, and `.gitignore` updates. |
-| `bin/harness_lib/install.py` | Machine-level CLI | Target `init`/`sync` orchestration, runner parsing, `.harness/VENDOR` hashes, mode detection. |
+| `bin/harness_lib/files.py` | Machine-level CLI | Template rendering, copying, symlinking, and `.gitignore` / `.gitattributes` updates. |
+| `bin/harness_lib/install.py` | Machine-level CLI | Target `init`/`sync` orchestration, runner parsing, `.harness/VENDOR` hashes, mode detection, local merge-driver git config. |
+| `bin/harness_lib/merge_driver.py` | Machine-level CLI | Deterministic `feature_list.json` git merge driver keyed by feature `id`. |
 | `bin/harness_lib/test_lock.py` | Machine-level CLI | Creates and verifies SHA-256 test-handoff manifests (`progress/tests_<feature>.lock.json`). |
 | `bin/harness_lib/git_ops.py` | Machine-level CLI | Deterministic, approval-gated `git` and `gh` / `gh-stack` operations. |
 | `bin/validate.py` | Source & targets (`.harness/bin/validate.py`) | Standalone structural validator, lock verifier, protected-path guard, and check runner. |
@@ -273,6 +283,7 @@ flowchart LR
 - [`bin/harness_lib/constants.py`](scripts/constants.md) — Version, paths, runners, and asset manifests
 - [`bin/harness_lib/files.py`](scripts/files.md) — Rendering, file copy, symlink, and `.gitignore` helpers
 - [`bin/harness_lib/install.py`](scripts/install.md) — Installation, sync, mode detection, and vendor manifest logic
+- [`bin/harness_lib/merge_driver.py`](scripts/merge_driver.md) — Deterministic `feature_list.json` git merge driver
 - [`bin/harness_lib/test_lock.py`](scripts/test_lock.md) — SHA-256 test-handoff lock creation and verification
 - [`bin/harness_lib/git_ops.py`](scripts/git_ops.md) — Approval-gated deterministic `git` and `gh` executor
 
