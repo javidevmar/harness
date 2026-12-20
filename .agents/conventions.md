@@ -127,11 +127,13 @@ facts.
 
 ## Git
 
-- Only `harness git <prepare|commit|push|pr|sync-stack> ... --approved` executes
-  state-changing git/gh work. Everyone else inspects read-only; the leader runs
-  the CLI only with prior explicit user permission for that exact operation.
-- `prepare`/`commit`/`push`/`pr`/`sync-stack` are separate approvals. A commit
-  approval never authorizes a push, and no approval implies a merge.
+- Only `harness git <prepare|commit|push|pr|sync-stack|sync-main> ... --approved`
+  executes state-changing git/gh work. Everyone else inspects read-only; the
+  leader runs the CLI only with prior explicit user permission for that exact
+  operation.
+- `prepare`/`commit`/`push`/`pr`/`sync-stack`/`sync-main` are separate
+  approvals. A commit approval never authorizes a push, and no approval implies
+  a merge.
 - Commit messages and PR titles are conventional, imperative, English:
   `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `perf:`, `ci:`,
   `build:`, `style:`. The CLI validates them mechanically and rejects anything

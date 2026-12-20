@@ -27,7 +27,8 @@ flowchart TD
     F --> G["4d. Commit: harness git commit --approved"]
     G --> H["4e. Push & PR: harness git push / pr --approved"]
     H --> I["4f. Epic stack sync: harness git sync-stack --approved"]
-    I -.-> C
+    I --> S["4g. Align base after squash merge: harness git sync-main --approved"]
+    S -.-> C
     C --> W["Worktree flow: harness worktree create / clean --approved"]
     A -. "Harness source repo only" .-> J["5. Self-verify: ./init.sh --strict --check-protected-paths"]
 ```
@@ -253,7 +254,19 @@ During feature delivery, every state-changing git/GitHub operation goes through
    harness git sync-stack --remote origin --approved
    ```
 
-7. **Create and clean isolated worktrees**:
+7. **Safely align a local base branch after a squash merge**:
+   ```bash
+   # Auto-selects sole remote and default branch; pass --remote/--branch to pin
+   harness git sync-main --approved
+   ```
+   `sync-main` requires a clean tree, fetches the remote, and reports
+   `up_to_date`, `fast_forward`, or `squash_aligned` (when every local change is
+   already contained upstream: identical tree, no `+` patches in `git cherry`,
+   or a zero-diff `git merge-tree`). Genuinely unmerged local commits fail
+   closed with `KO` and leave the local branch untouched, replacing raw
+   `git reset --hard`.
+
+8. **Create and clean isolated worktrees**:
    ```bash
    # Creates ~/.agents/worktrees/<repo>/<name> (or $HARNESS_WORKTREES_ROOT),
    # copies harness.config.json worktree_copy paths (e.g. .env) and runs setup
@@ -271,9 +284,9 @@ During feature delivery, every state-changing git/GitHub operation goes through
    stale; it never touches the main/active worktree and skips dirty worktrees.
 
 > **Approval gate:** `--approved` is never implied. Each subcommand (`prepare`,
-> `commit`, `push`, `pr`, `sync-stack`) requires separate explicit user
-> permission and exits non-zero with `KO: <reason>` whenever a safety check
-> fails.
+> `commit`, `push`, `pr`, `sync-stack`, `sync-main`) requires separate explicit
+> user permission and exits non-zero with `KO: <reason>` whenever a safety
+> check fails.
 
 ### 5. Harness Source Self-Verification
 

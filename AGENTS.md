@@ -51,7 +51,7 @@ the same change.
   indivisible work records why in `design.md`. EARS, the slice contract and
   effort lanes live in [sdd-spec](.agents/skills/sdd-spec/SKILL.md).
 - **Git and GitHub mutations are deterministic.** Only
-  `bin/harness git <prepare|commit|push|pr|sync-stack> ... --approved` mutates
+  `bin/harness git <prepare|commit|push|pr|sync-stack|sync-main> ... --approved` mutates
   git/GitHub; there is no LLM git agent. Never run it without prior explicit user
   permission for that exact operation. It validates conventional messages/titles
   and fails closed on dirty trees, divergence, force-pushes, stash, reset and

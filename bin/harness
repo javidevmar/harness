@@ -20,6 +20,8 @@ Usage:
     harness git pr --title T --body-file F [--base B] [--remote R] [--stack]
                    [--target DIR] --approved [--json]
     harness git sync-stack --remote R [--target DIR] --approved [--json]
+    harness git sync-main [--remote R] [--branch B] [--target DIR] --approved
+                          [--json]
     harness worktree create <name> [--base REF] [--branch BRANCH]
                              [--target DIR] [--root DIR] [--skip-setup] [--json]
     harness worktree clean [--target DIR] [--root DIR] [--dry-run]

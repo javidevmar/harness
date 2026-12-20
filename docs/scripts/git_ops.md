@@ -17,7 +17,7 @@ unsafe or ambiguous repository state.
 
 ## CLI / Entry Points & Flags
 
-All five subcommands share these common flags:
+All six subcommands share these common flags:
 
 | Common Flag | Default | Description |
 | --- | --- | --- |
@@ -120,12 +120,39 @@ harness git sync-stack --remote R [--target DIR] --approved [--json]
 - Runs `gh stack sync --remote <remote>`. Detects exit code `3` or
   `"Sync aborted"` and fails closed without auto-resolving conflicts.
 
+### `harness git sync-main` (`git_sync_main`)
+
+```bash
+harness git sync-main [--remote R] [--branch B] [--target DIR] --approved [--json]
+```
+
+- Requires `--approved`, a clean working tree, and a resolved remote
+  (auto-selects the sole configured remote; fails on zero or multiple remotes
+  without `--remote`). Fetches the chosen remote.
+- Resolves `--branch` or the default base branch via `_resolve_base`; verifies
+  both `refs/heads/<branch>` and `refs/remotes/<remote>/<branch>` exist.
+- Returns `mode: "up_to_date"` when local `<branch>` already equals
+  `<remote>/<branch>`.
+- If local `<branch>` is an ancestor of `<remote>/<branch>`, fast-forwards with
+  `git merge --ff-only` (checked out) or `git branch -f` (not checked out) and
+  returns `mode: "fast_forward"` with `old_sha` and `new_sha`.
+- If the branches diverged, verifies every local change is already contained in
+  `<remote>/<branch>`: identical tree (`git diff --quiet`), no `+` lines in
+  `git cherry`, or a zero-diff `git merge-tree --write-tree` whose tree equals
+  `<remote>/<branch>^{tree}`. When squash-merge-safe it aligns `<branch>` via
+  `git reset --hard <remote>/<branch>` (checked out) or `git branch -f` and
+  returns `mode: "squash_aligned"` with `old_sha`/`new_sha`. Otherwise it fails
+  closed with `KO: local branch '<branch>' has unmerged changes not present in
+  '<remote>/<branch>'` without modifying `<branch>`.
+- Refuses when `<branch>` is checked out in another linked worktree.
+
 ### Key Module Exports
 
 - `CONVENTIONAL_RE`, `FEATURE_NAME_RE`, `DEFAULT_PROTECTED`, `DEFAULT_BRANCHES`,
   `BRANCH_PREFIXES` (`("feature", "chore", "fix", "docs", "refactor")`)
 - `git_prepare(...)`, `git_commit(...)`, `git_push(...)`, `git_pr(...)`,
-  `git_sync_stack(...)` — return `Result = tuple[bool, dict[str, Any]]`.
+  `git_sync_stack(...)`, `git_sync_main(...)` — return
+  `Result = tuple[bool, dict[str, Any]]`.
 - `register(subparsers)` — registers the `git` command group on `cli.py`.
 - `main(argv=None)` — standalone CLI entry point.
 
@@ -144,8 +171,9 @@ harness git sync-stack --remote R [--target DIR] --approved [--json]
   predecessor divergence, multiple remotes without `--remote`, ambiguous base
   branch, invalid `--prefix`, non-conventional commit/PR title, empty staging
   area, protected branch push or creation, pushing to a branch whose PR is
-  already merged, missing/empty PR body file, disabled stacked PRs, and stack
-  sync conflicts all return `KO` and exit `1`.
+  already merged, missing/empty PR body file, disabled stacked PRs, stack
+  sync conflicts, and unmerged diverged local changes during `sync-main` all
+  return `KO` and exit `1`.
 
 ## Dependencies / Relationships
 

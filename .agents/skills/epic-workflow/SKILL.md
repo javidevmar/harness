@@ -20,8 +20,8 @@ branches, fast-forward only, explicit approval) mechanically enforceable.
 Never invoke any `harness git` command without prior explicit user permission
 for that exact operation in this session. Pass `--approved` only after receiving
 that permission; without it, the CLI fails closed with `KO`. Branch prep,
-commit, push, PR creation, stack sync and merge are separate approvals—one never
-authorizes the next.
+commit, push, PR creation, stack sync, main-branch alignment and merge are
+separate approvals—one never authorizes the next.
 
 ## Epic sequencing
 
@@ -49,6 +49,7 @@ harness git prepare --feature <name> [--initiative <epic>] [--remote <r>] --appr
 harness git push --remote <r> [--stack] --approved
 harness git pr --title "<conventional>" --body-file <path> [--base <b>] [--remote <r>] [--stack] --approved
 harness git sync-stack --remote <r> --approved
+harness git sync-main [--remote <r>] [--branch <b>] --approved
 ```
 
 - **`prepare`**: verifies a clean tree, fetches `<remote>`, resolves the base
@@ -67,6 +68,14 @@ harness git sync-stack --remote <r> --approved
 - **`sync-stack`**: rewrites published stack branches, so run only with explicit
   user authorization for that exact action. It aborts with `KO` on conflicts or
   divergence; never auto-resolve or force-push.
+- **`sync-main`**: squash-merge-aware alignment of the local base branch
+  (default branch resolution unless `--branch` is passed) to its fetched remote
+  tracking branch, replacing raw `git reset --hard`. Requires a clean tree and a
+  single resolved remote (`--remote` if multiple). It reports `up_to_date`,
+  fast-forwards (`fast_forward`), or safely resets (`squash_aligned`) only when
+  every local change is already contained upstream (identical tree, all patches
+  in `git cherry`, or zero-diff `git merge-tree`); genuinely unmerged local
+  commits fail closed with `KO` and are left untouched.
 
 Always read the CLI's `OK` / `KO: <reason>` output, verify repository state
 read-only (`git status`, `gh pr view`) and record branch/SHA/PR evidence in the

@@ -11,6 +11,7 @@ Subcommands:
     push        push the current branch, optionally through gh-stack
     pr          open the PR (or submit the stack) and set its title/body
     sync-stack  reconcile a gh-stack with GitHub; never auto-resolves conflicts
+    sync-main   fast-forward or squash-merge-align the local base branch
 """
 
 from __future__ import annotations
@@ -606,6 +607,168 @@ def git_sync_stack(
     return _ok(remote=remote, stack=True)
 
 
+def _branch_worktree(target: Path, branch: str) -> Path | None:
+    """Return the worktree path where `branch` is checked out, if any."""
+    listing = _git(target, "worktree", "list", "--porcelain")
+    if listing.returncode != 0:
+        current = _out(_git(target, "branch", "--show-current"))
+        return target if current == branch else None
+    current_path: Path | None = None
+    for line in (listing.stdout or "").splitlines():
+        if line.startswith("worktree "):
+            current_path = Path(line[len("worktree "):]).resolve()
+        elif line.startswith("branch ") and line[len("branch "):].strip() == (
+            f"refs/heads/{branch}"
+        ):
+            return current_path
+    return None
+
+
+def _sync_main_safe_to_align(
+    target: Path, remote_ref: str, branch: str
+) -> bool:
+    """True when local `branch` carries no unmerged work beyond `remote_ref`."""
+    if _git(target, "diff", "--quiet", remote_ref, branch).returncode == 0:
+        return True
+
+    cherry = _git(target, "cherry", remote_ref, branch)
+    if cherry.returncode == 0 and not any(
+        line.startswith("+") for line in (cherry.stdout or "").splitlines()
+    ):
+        return True
+
+    merge_tree = _git(
+        target, "merge-tree", "--write-tree", remote_ref, branch
+    )
+    if merge_tree.returncode != 0:
+        return False
+    lines = [
+        line.strip()
+        for line in (merge_tree.stdout or "").splitlines()
+        if line.strip()
+    ]
+    if not lines:
+        return False
+    remote_tree = _git(target, "rev-parse", f"{remote_ref}^{{tree}}")
+    return remote_tree.returncode == 0 and lines[0] == _out(remote_tree)
+
+
+def git_sync_main(
+    target: Path,
+    *,
+    remote: str | None = None,
+    branch: str | None = None,
+    approved: bool = False,
+) -> Result:
+    """Fast-forward or squash-merge-align a local branch to its remote."""
+    if not approved:
+        return _ko("explicit user approval (--approved) is required")
+    target = Path(target).resolve()
+    status = _git(target, "status", "--porcelain")
+    if status.returncode != 0:
+        return _ko(f"not a git repository: {_detail(status)}")
+    if status.stdout.strip():
+        return _ko("working tree is dirty")
+
+    remotes_result = _git(target, "remote")
+    if remotes_result.returncode != 0:
+        return _ko(f"git remote failed: {_detail(remotes_result)}")
+    remotes = [
+        line.strip()
+        for line in (remotes_result.stdout or "").splitlines()
+        if line.strip()
+    ]
+    if remote is not None:
+        if remote not in remotes:
+            return _ko(f"remote '{remote}' is not configured")
+        chosen_remote = remote
+    else:
+        if not remotes:
+            return _ko("no git remote configured")
+        if len(remotes) > 1:
+            return _ko("multiple remotes configured; pass --remote")
+        chosen_remote = remotes[0]
+
+    fetch = _git(target, "fetch", chosen_remote)
+    if fetch.returncode != 0:
+        return _ko(f"git fetch failed: {_detail(fetch)}")
+
+    if branch is None:
+        resolved, error = _resolve_base(target, chosen_remote)
+        if error or resolved is None:
+            return _ko(error or "ambiguous or missing base branch")
+    else:
+        if branch.startswith("-") or _git(
+            target, "check-ref-format", "--branch", branch
+        ).returncode != 0:
+            return _ko(f"invalid branch name '{branch}'")
+        resolved = branch
+
+    if not _local_branch(target, resolved):
+        return _ko(f"local branch '{resolved}' does not exist")
+    remote_ref = f"{chosen_remote}/{resolved}"
+    if not _remote_branch(target, chosen_remote, resolved):
+        return _ko(f"remote branch '{remote_ref}' does not exist")
+
+    old_sha = _out(_git(target, "rev-parse", f"refs/heads/{resolved}"))
+    remote_sha = _out(
+        _git(target, "rev-parse", f"refs/remotes/{chosen_remote}/{resolved}")
+    )
+    if old_sha == remote_sha:
+        return _ok(
+            remote=chosen_remote,
+            branch=resolved,
+            mode="up_to_date",
+            old_sha=old_sha,
+            new_sha=old_sha,
+        )
+
+    worktree = _branch_worktree(target, resolved)
+    if worktree is not None and worktree != target:
+        return _ko(
+            f"branch '{resolved}' is checked out in another worktree: "
+            f"{worktree}"
+        )
+    checked_out_here = worktree == target
+
+    if _git(
+        target, "merge-base", "--is-ancestor", resolved, remote_ref
+    ).returncode == 0:
+        if checked_out_here:
+            update = _git(target, "merge", "--ff-only", remote_ref)
+        else:
+            update = _git(target, "branch", "-f", resolved, remote_ref)
+        if update.returncode != 0:
+            return _ko(f"fast-forward failed: {_detail(update)}")
+        return _ok(
+            remote=chosen_remote,
+            branch=resolved,
+            mode="fast_forward",
+            old_sha=old_sha,
+            new_sha=_out(_git(target, "rev-parse", f"refs/heads/{resolved}")),
+        )
+
+    if not _sync_main_safe_to_align(target, remote_ref, resolved):
+        return _ko(
+            f"local branch '{resolved}' has unmerged changes not present in "
+            f"'{remote_ref}'"
+        )
+
+    if checked_out_here:
+        update = _git(target, "reset", "--hard", remote_ref)
+    else:
+        update = _git(target, "branch", "-f", resolved, remote_ref)
+    if update.returncode != 0:
+        return _ko(f"squash-merge alignment failed: {_detail(update)}")
+    return _ok(
+        remote=chosen_remote,
+        branch=resolved,
+        mode="squash_aligned",
+        old_sha=old_sha,
+        new_sha=_out(_git(target, "rev-parse", f"refs/heads/{resolved}")),
+    )
+
+
 def _emit(ok: bool, payload: dict[str, Any], json_mode: bool) -> int:
     if json_mode:
         if ok:
@@ -696,6 +859,14 @@ def _add_commands(sub: argparse._SubParsersAction) -> None:
     )
     sync_stack.add_argument("--remote", required=True)
 
+    sync_main = sub.add_parser(
+        "sync-main",
+        parents=[common],
+        help="fast-forward or squash-merge-align the local base branch",
+    )
+    sync_main.add_argument("--remote")
+    sync_main.add_argument("--branch")
+
 
 def _dispatch(args: argparse.Namespace) -> int:
     target = Path(args.target).expanduser().resolve()
@@ -744,6 +915,13 @@ def _dispatch(args: argparse.Namespace) -> int:
     elif command == "sync-stack":
         ok, payload = git_sync_stack(
             target, remote=args.remote, approved=args.approved
+        )
+    elif command == "sync-main":
+        ok, payload = git_sync_main(
+            target,
+            remote=args.remote,
+            branch=args.branch,
+            approved=args.approved,
         )
     else:
         ok, payload = _ko(f"unknown git command: {command}")

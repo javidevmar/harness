@@ -28,7 +28,8 @@ harness doctor [TARGET] [--run-checks] [--strict]
 harness test-lock create <feature> --files F [F ...] [--deleted D ...] [--reason TEXT] [--target DIR]
 harness test-lock verify <feature> [--target DIR]
 harness merge-driver feature-list <base> <ours> <theirs>
-harness git <prepare|commit|push|pr|sync-stack> ... --approved [--json]
+harness git <prepare|commit|push|pr|sync-stack|sync-main> ... --approved [--json]
+harness git sync-main [--remote R] [--branch B] [--target DIR] --approved [--json]
 # commit staging modes (exactly one): --files F... | --files-from-stdin | --staged | --all-tracked
 harness worktree create <name> [--base REF] [--branch BRANCH] \
                          [--target DIR] [--root DIR] [--skip-setup] [--json]

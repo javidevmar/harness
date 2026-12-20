@@ -87,6 +87,7 @@ harness git commit --message "feat: ..." --files <paths...> --approved
 harness git push --remote origin --approved
 harness git pr --title "feat: ..." --body-file <path> --remote origin --approved
 harness git sync-stack --remote origin --approved
+harness git sync-main --approved
 ```
 
 Every `harness git` operation needs prior explicit user permission for that

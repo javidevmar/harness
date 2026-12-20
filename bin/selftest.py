@@ -1715,6 +1715,113 @@ def check_git_cli(base: Path) -> None:
     assert open_push.returncode == 0, open_push.stdout + open_push.stderr
 
 
+def check_git_sync_main(base: Path) -> None:
+    seed = base / "sync-main-seed"
+    seed.mkdir()
+    git(seed, "init", "-b", "main")
+    git(seed, "config", "user.name", "Harness Test")
+    git(seed, "config", "user.email", "test@example.invalid")
+    (seed / "README.md").write_text("base\n", encoding="utf-8")
+    git(seed, "add", "README.md")
+    git(seed, "commit", "-m", "chore: init")
+
+    remote = base / "sync-main-remote.git"
+    must_run(["git", "init", "--bare", "-b", "main", remote])
+    git(seed, "remote", "add", "origin", remote)
+    git(seed, "push", "origin", "main")
+
+    work = base / "sync-main-work"
+    must_run(["git", "clone", remote, work])
+    git(work, "config", "user.name", "Harness Test")
+    git(work, "config", "user.email", "test@example.invalid")
+    upstream = base / "sync-main-upstream"
+    must_run(["git", "clone", remote, upstream])
+    git(upstream, "config", "user.name", "Harness Test")
+    git(upstream, "config", "user.email", "test@example.invalid")
+
+    command = [PYTHON, HARNESS, "git"]
+
+    unapproved = must_fail([*command, "sync-main", "--target", work])
+    expect(unapproved, "explicit user approval")
+
+    (work / "dirty.txt").write_text("dirty\n", encoding="utf-8")
+    dirty = must_fail(
+        [*command, "sync-main", "--target", work, "--approved"]
+    )
+    expect(dirty, "working tree is dirty")
+    (work / "dirty.txt").unlink()
+
+    old_sha = git(work, "rev-parse", "main").stdout.strip()
+    (upstream / "ff.txt").write_text("ff\n", encoding="utf-8")
+    git(upstream, "add", "ff.txt")
+    git(upstream, "commit", "-m", "chore: ff commit")
+    git(upstream, "push", "origin", "main")
+    remote_sha = git(upstream, "rev-parse", "main").stdout.strip()
+
+    synced = must_run(
+        [*command, "sync-main", "--target", work, "--approved", "--json"]
+    )
+    payload = json.loads(synced.stdout)
+    assert payload["status"] == "OK", payload
+    assert payload["mode"] == "fast_forward", payload
+    assert payload["old_sha"] == old_sha, payload
+    assert payload["new_sha"] == remote_sha, payload
+    assert git(work, "rev-parse", "main").stdout.strip() == remote_sha
+    assert (work / "ff.txt").is_file()
+
+    up_to_date = must_run(
+        [*command, "sync-main", "--target", work, "--approved", "--json"]
+    )
+    assert json.loads(up_to_date.stdout)["mode"] == "up_to_date"
+
+    # Simulate a squash merge on origin/main followed by an extra commit.
+    (work / "squash.txt").write_text("squashed change\n", encoding="utf-8")
+    git(work, "add", "squash.txt")
+    git(work, "commit", "-m", "feat: local squash candidate")
+    local_squash_sha = git(work, "rev-parse", "main").stdout.strip()
+    (upstream / "squash.txt").write_text("squashed change\n", encoding="utf-8")
+    git(upstream, "add", "squash.txt")
+    git(upstream, "commit", "-m", "feat: squash merged")
+    (upstream / "after_squash.txt").write_text("follow-up\n", encoding="utf-8")
+    git(upstream, "add", "after_squash.txt")
+    git(upstream, "commit", "-m", "chore: after squash")
+    git(upstream, "push", "origin", "main")
+    squash_remote_sha = git(upstream, "rev-parse", "main").stdout.strip()
+
+    aligned = must_run(
+        [*command, "sync-main", "--target", work, "--approved", "--json"]
+    )
+    aligned_payload = json.loads(aligned.stdout)
+    assert aligned_payload["status"] == "OK", aligned_payload
+    assert aligned_payload["mode"] == "squash_aligned", aligned_payload
+    assert aligned_payload["old_sha"] == local_squash_sha, aligned_payload
+    assert aligned_payload["new_sha"] == squash_remote_sha, aligned_payload
+    assert git(work, "rev-parse", "main").stdout.strip() == squash_remote_sha
+    assert (work / "squash.txt").is_file()
+    assert (work / "after_squash.txt").is_file()
+
+    # Genuinely unmerged local changes fail closed and leave main untouched.
+    (work / "local_only.txt").write_text("local work\n", encoding="utf-8")
+    git(work, "add", "local_only.txt")
+    git(work, "commit", "-m", "feat: unmerged local work")
+    local_only_sha = git(work, "rev-parse", "main").stdout.strip()
+    (upstream / "remote_only.txt").write_text("remote work\n", encoding="utf-8")
+    git(upstream, "add", "remote_only.txt")
+    git(upstream, "commit", "-m", "chore: remote follow-up")
+    git(upstream, "push", "origin", "main")
+
+    refused = must_fail(
+        [*command, "sync-main", "--target", work, "--approved"]
+    )
+    expect(
+        refused,
+        "local branch 'main' has unmerged changes not present in 'origin/main'",
+    )
+    assert git(work, "rev-parse", "main").stdout.strip() == local_only_sha
+    assert (work / "local_only.txt").is_file()
+    assert not (work / "remote_only.txt").exists()
+
+
 # --------------------------------------------------------------------------
 # 10. Worktree CLI
 # --------------------------------------------------------------------------
@@ -2046,6 +2153,7 @@ def main() -> int:
         ("protected paths", check_protected_paths),
         ("feature_list merge driver", check_feature_list_merge_driver),
         ("deterministic git CLI", check_git_cli),
+        ("git sync-main CLI", check_git_sync_main),
         ("worktree CLI", check_worktree_cli),
         ("doctor hygiene warnings", check_doctor_hygiene),
     )
@@ -2061,8 +2169,8 @@ def main() -> int:
         "generic/combined installs + docs exclusion + sync + vendor sync "
         "git-state warnings + recovery + strict gate + test-lock lifecycle + "
         "SDD invariants + effort lanes + parallel progress + protected paths + "
-        "feature_list merge driver + deterministic git CLI + worktree CLI + "
-        "doctor hygiene warnings)"
+        "feature_list merge driver + deterministic git CLI + git sync-main CLI + "
+        "worktree CLI + doctor hygiene warnings)"
     )
     return 0
 

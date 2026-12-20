@@ -54,7 +54,7 @@ records `"harness_version": 2`, the configured `runners` and the project checks.
 - **Do not skip the human gates.** The leader stops at `spec_ready` and again
   before commits; `quick` keeps the pre-commit gate only.
 - **Git and GitHub mutations are deterministic.** Only the machine-installed
-  `harness git <prepare|commit|push|pr|sync-stack> ... --approved`
+  `harness git <prepare|commit|push|pr|sync-stack|sync-main> ... --approved`
   mutates git/GitHub; there is no LLM git agent. Never run it without prior
   explicit user permission for that operation. It validates conventional
   messages/titles and fails closed on dirty trees, divergence, force-pushes,

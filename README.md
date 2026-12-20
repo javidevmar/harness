@@ -17,7 +17,7 @@ which runner integrations to install.
 - **Five roles** — `leader` (orchestrates), `spec-author` (writes the spec),
   `test-generator` (exclusive tests and RED contract), `implementer` (production
   to GREEN) and `reviewer` (read-only verdict). There is no git-handler agent.
-- **Deterministic Git/GitHub** — `harness git prepare|commit|push|pr|sync-stack`
+- **Deterministic Git/GitHub** — `harness git prepare|commit|push|pr|sync-stack|sync-main`
   validates conventional commits and PR titles, refuses to run without
   `--approved`, and fails closed on dirty trees, divergence, force-pushes,
   auto-stash, reset and merges.
@@ -286,11 +286,12 @@ harness git push --remote origin --approved
 harness git pr --title "feat: add login" \
   --body-file .git/PR_BODY.md --remote origin --approved
 harness git sync-stack --remote origin --approved
+harness git sync-main --approved
 ```
 
 - `--approved` is the human gate. Pass it only after explicit user permission
-  for that exact operation, in this session; commit, push, PR, stack sync and
-  merge are separate approvals.
+  for that exact operation, in this session; commit, push, PR, stack sync,
+  main-branch alignment and merge are separate approvals.
 - `prepare` requires a clean tree, fetches the selected remote, prefers
   `development` over `main`/`master`, verifies actual PR state (not ancestry
   alone) and creates `feature/<name>` or the next linear `gh stack` layer.
@@ -299,6 +300,9 @@ harness git sync-stack --remote origin --approved
   committing when reviewed edits sit on a base branch).
 - `pr` creates one PR per feature, never an aggregate epic PR. `--stack` and
   `sync-stack` handle epic layers.
+- `sync-main` safely aligns a local base branch to its fetched remote tracking
+  branch (fast-forward or squash-merge-contained alignment), failing closed
+  instead of raw `git reset --hard` on unmerged local commits.
 - The CLI prints `OK` or `KO: <reason>` and exits non-zero on `KO`. Never route
   around a refusal.
 
