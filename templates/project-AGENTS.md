@@ -71,12 +71,15 @@ records `"harness_version": 2`, the configured `runners` and the project checks.
 - **Effort lanes and safe parallelism.** `quick`, `standard` and `complex` scale
   the flow ([specs](.agents/specs.md#effort-lanes)). Read-only research and
   review may run in parallel. Independent features (different or no
-  `initiative`) need `agents.max_features_in_progress > 1`, isolated worktrees
-  and `progress/active/<name>.md`; same-epic work stays sequential.
+  `initiative`) need `agents.max_features_in_progress > 1`, isolated worktrees,
+  no shared UI primitives or BFF/domain contracts and
+  `progress/active/<name>.md`; same-epic work stays sequential.
 - **Optional epics are sequential.** Same `initiative`, ascending id; finish
   predecessor review/user gates before the next feature, not necessarily its PR
   merge. Branch, PR and stack sync run through `harness git ... --approved`
   ([epic-workflow](.agents/skills/epic-workflow/SKILL.md); never an aggregate PR).
+  Before merging a multi-PR stack, run the mandatory `stack-audit` gate in
+  [review-checklist](.agents/skills/review-checklist/SKILL.md).
 - **Document while working** in `progress/current.md` or `active/<name>.md`; leave
   the repository clean when closing (§5).
 - **Do not edit `.harness/`.** It is shared; change the harness source and run

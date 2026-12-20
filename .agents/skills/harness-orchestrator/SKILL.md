@@ -1,6 +1,6 @@
 ---
 name: harness-orchestrator
-description: Orchestrate the five SDD harness roles natively inside T3 Code or Antigravity using delegate_task, invoke_subagent, model-tier routing, effort lanes, safe parallelism, isolated worktrees, and the deterministic harness CLI. Use whenever acting as leader in a T3 Code or Antigravity session, starting the next feature from feature_list.json, delegating spec-author/test-generator/implementer/reviewer work, or coordinating parallel features—even if the user only says "next feature", "implement feature N", or "orchestrate this".
+description: Orchestrate the five SDD harness roles natively inside T3 Code or Antigravity using delegate_task, invoke_subagent, model-tier routing, effort lanes, safe parallelism, isolated worktrees, and the deterministic harness CLI. Use whenever acting as leader in a T3 Code or Antigravity session, starting the next feature from feature_list.json, delegating spec-author/test-generator/implementer/reviewer work, coordinating parallel features, or running stack-wide/periodic Ponytail audits—even if the user only says "next feature", "implement feature N", or "orchestrate this".
 ---
 
 # Harness orchestrator (T3 Code & Antigravity)
@@ -61,7 +61,21 @@ pre-commit human gate.
 - **Parallel features:** allowed only when `agents.max_features_in_progress > 1`,
   features do not share an `initiative`, each runs in its own isolated worktree,
   and each writes state to `progress/active/<name>.md` instead of colliding on
-  `progress/current.md`. Same-epic features stay strictly sequential.
+  `progress/current.md`. Parallel features must not share UI primitives or
+  BFF/API/domain contracts (not merely different/no `initiative`); same-epic
+  features stay strictly sequential.
+
+## Stack-wide and periodic audits
+
+Route to [review-checklist](review-checklist/SKILL.md) for the mandatory
+`stack-audit` gate before merging a multi-PR stack (`<trunk>..HEAD`) and for
+periodic Ponytail Ultra (`ponytail-audit`) cross-cutting cleanups. Map
+`ponytail-audit` to native orchestration: 3 parallel read-only domain auditors
+(Phase 1) → leader consolidated pushback/triage into disjoint file-ownership
+domains (Phase 2) → parallel `coding`-tier implementers applying approved
+cleanups in isolated worktrees (Phase 3) → `./init.sh --strict` and worktree
+cleanup. Test changes route only through `test-generator`; do not duplicate the
+checklist procedure here.
 - **Worktree location & mandatory cleanup after every run:** create isolated
   worktrees with `harness worktree create <name> --target <repo>` (default
   destination `~/.agents/worktrees/<repo>/<name>`, or `$HARNESS_WORKTREES_ROOT`;

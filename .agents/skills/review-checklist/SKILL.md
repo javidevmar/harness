@@ -1,6 +1,6 @@
 ---
 name: review-checklist
-description: Final-state review criteria and verdict format for evaluating a feature before declaring it done. Use whenever reviewing an implemented feature, running the reviewer role, checking whether a working tree is ready to close or commit, or auditing test quality, vertical slice completeness, architecture compliance, code redundancy/simplicity (including ponytail-review), and branch/PR evidence—even if the user only says "review this", "is it ready to ship", or "check before committing".
+description: "Final-state review criteria and verdict format for evaluating a feature before declaring it done, including stack-wide `stack-audit` for multi-PR stacks and periodic Ponytail Ultra (`ponytail-audit`) cross-cutting audits. Use whenever reviewing an implemented feature, running the reviewer role, checking whether a working tree is ready to close or commit, merging a multi-PR stack, running a repo-wide audit, or auditing test quality, vertical slice completeness, architecture compliance, code redundancy/simplicity (including ponytail-review), and branch/PR evidence—even if the user only says \"review this\", \"is it ready to ship\", \"check before committing\", \"audit the stack\", or \"audit the repo\"."
 ---
 
 # Review checklist
@@ -74,6 +74,49 @@ run repo-wide audits during a single feature review):
   Same-epic features stay strictly sequential; one PR per feature.
 - **Pending actions stay pending:** never demand publication before working-tree
   review, and reject any unapproved git/GitHub mutation.
+
+## 6. Stack-wide audit (`stack-audit`)
+
+Required before merging any multi-PR stack (`<trunk>..HEAD`, for example
+`main..HEAD`); a per-PR `APPROVED` verdict is not sufficient. Run it on the
+combined stack diff:
+
+- **Ponytail (`full`):** audit the combined stack for duplicated/reinvented UI
+  primitives, dead or redundant helpers and speculative abstractions introduced
+  across features (upgrade to `ultra` when explicitly requested).
+- **Cross-layer contract verification:** check that BFF/API validators and query
+  helpers accept and reject the same inputs across features (a validator that
+  accepts values the query helper rejects causes runtime 500s). Walk
+  cross-feature integrations for regressions invisible inside a single PR.
+- **Resolution:** route production fixes to `implementer` and test changes to
+  `test-generator` (never edit tests inside an audit); consolidate duplicated
+  primitives and reconcile validator/query contracts rather than merely noting
+  them.
+- **Gate:** run `./init.sh --strict`; record the audit result and evidence in
+  `progress/review_<name>.md` (or the stack's closing history entry) and block
+  the merge until every finding is fixed and the gate is green.
+
+## 7. Ponytail Ultra periodic audit (`ponytail-audit`)
+
+Periodic cross-cutting cleanup across siloed features/epics, or when the user
+asks for a repo-wide Ponytail/Ultra audit. It is not a single-feature review;
+apply the `ultra` bar (every added file, helper or abstraction must justify why
+a simpler direct/native implementation cannot satisfy the requirement) and
+never weaken or delete tests directly.
+
+- **Phase 1 — 3 parallel read-only domain auditors:** launch three read-only
+  auditors for (1) UI/frontend, (2) BFF/API/domain, and (3) infra/tests/docs
+  plus `progress/` hygiene (adapt domain names to the repo). Each returns
+  `file:line` evidence for dead/redundant code, wasted SSR/API queries, orphan
+  `progress/` artifacts and factual doc drift; none edits files.
+- **Phase 2 — consolidated pushback and triage (leader):** deduplicate findings,
+  drop false positives and speculative cleanups, approve the remainder, and
+  partition approved work into disjoint file-ownership domains so writers never
+  overlap. Test changes route only through `test-generator`.
+- **Phase 3 — parallel disjoint-domain implementers (`coding` tier):** launch
+  one implementer per disjoint domain to apply approved cleanups in isolated
+  worktrees, integrate/review the results, then run `./init.sh --strict` and
+  final verification. Clean up worktrees and leave no orphan artifacts.
 
 ## Verdict format
 

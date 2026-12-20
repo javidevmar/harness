@@ -69,11 +69,14 @@ the same change.
   the flow ([specs](.agents/specs.md#effort-lanes)); read-only research and
   review may run in parallel. Independent features need
   `agents.max_features_in_progress > 1`, isolated worktrees, different or no
-  `initiative`, and `progress/active/<name>.md`; same-epic work stays sequential.
+  `initiative`, no shared UI primitives or BFF/domain contracts, and
+  `progress/active/<name>.md`; same-epic work stays sequential.
 - **Optional epics are sequential.** Same `initiative`, ascending id; finish
   predecessor review/user gates before the next feature, not necessarily its PR
   merge. Branch, PR and stack sync run through `bin/harness git ... --approved`
   ([epic-workflow](.agents/skills/epic-workflow/SKILL.md); never an aggregate PR).
+  Before merging a multi-PR stack, run the mandatory `stack-audit` gate in
+  [review-checklist](.agents/skills/review-checklist/SKILL.md).
 - **Docs, templates and adapters stay in sync.** Update the counterpart in the
   same change. Whenever any CLI script under `bin/` or `bin/harness_lib/` is
   added, modified or removed, update the matching docs under `docs/` and

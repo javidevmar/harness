@@ -32,6 +32,16 @@ successor (PR merge is not required—an unmerged parent is the point of a stack
 A blocked predecessor blocks all successors; never run features of one epic in
 parallel. Standalone features (no `initiative`) use an ordinary branch.
 
+## Mandatory stack audit before merge
+
+Before merging a multi-PR stack `<trunk>..HEAD` (for example `main..HEAD`), run
+the `stack-audit` gate defined in
+[review-checklist](../review-checklist/SKILL.md): Ponytail (`full`) plus
+cross-layer contract verification across the combined stack, not just the
+individual PRs. Fix every finding and keep `./init.sh --strict` green before
+merging. The full procedure lives in `review-checklist`; route to it instead of
+duplicating it here.
+
 ## Commands
 
 ```bash

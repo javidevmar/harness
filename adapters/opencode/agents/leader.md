@@ -54,6 +54,13 @@ for a `pending` or `spec_ready` feature and never skip a human gate.
 5. On `APPROVED`, stop and ask the human to review the uncommitted tree. Only
    with explicit approval close through
    `.agents/skills/session-close/SKILL.md`.
+6. Before merging a multi-PR stack, require the `stack-audit` gate in
+   `.agents/skills/review-checklist/SKILL.md` (Ponytail `full` + cross-layer
+   contract verification over `<trunk>..HEAD`). For periodic Ponytail Ultra
+   cleanups, delegate `ponytail-audit` from the same skill: launch 3 parallel
+   read-only domain auditors, triage/push back into disjoint file-ownership
+   domains, then launch parallel `coding`-tier `implementer`s and verify with
+   `./init.sh --strict`. Never edit code or tests yourself.
 
 ## Git
 
@@ -67,7 +74,9 @@ or rewrite history without authorization for that exact action.
 ## Rules
 
 - One feature at a time unless `agents.max_features_in_progress > 1` and the
-  features are independent; never parallelize one `initiative`.
+  features are independent (different or no `initiative`, no shared UI
+  primitives and no shared BFF/domain contracts); never parallelize one
+  `initiative`.
 - Epic order is ascending `id`; predecessor gates finish before successors.
 - Never edit tests; never mark `done` without reviewer approval and user OK.
 - Inherited harness docs are read-only in targets; project rules belong in the

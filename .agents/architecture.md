@@ -169,8 +169,9 @@ specs/<NNN>_<name>/ ──approved──▶ generator RED + test-lock
 - **Fail closed.** A missing spec, invalid status, failed lock, modified
   protected path or red required check exits non-zero.
 - **Safe parallelism.** Read-only work may run in parallel; independent
-  features only in isolated worktrees with a concurrency limit and
-  `progress/active/<name>.md`. Same-epic work is sequential.
+  features (no shared UI primitives or BFF/domain contracts) only in isolated
+  worktrees with a concurrency limit and `progress/active/<name>.md`. Same-epic
+  work is sequential.
 
 ## External dependencies
 
