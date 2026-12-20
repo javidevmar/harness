@@ -38,6 +38,16 @@ tweaks and consecutive small review/UI micro-fixes into a single delegated turn
 rather than cascading `delegate_task` + `task_cancel` churn or firing
 back-to-back micro-delegations.
 
+## Turn-1 worktree & branch alignment check
+
+Before delegating **any** work, verify in turn 1 that the active thread checkout
+matches the target feature's worktree: run `git branch --show-current` and
+`git worktree list`. If the thread's checkout branch does not match the target
+feature's worktree branch (for example, the thread was opened on root `main`
+while the feature lives in `~/.agents/worktrees/<repo>/<name>`), **stop and
+prompt the user** before delegating so `delegate_task(isolation: "worktree")`
+branches from the correct base instead of `main`.
+
 ## Native runtime mapping
 
 - **Antigravity inside T3 Code (ACP):** T3 Code orchestration tools
@@ -122,6 +132,11 @@ coding `implementer` candidates (e.g. DeepSeek) in parallel on the **same
 locked RED contract** and let one `reviewer` (`reasoning` tier) pick the best
 implementation or synthesize across winners. Keep `candidates <= 3` (never > 3;
 `quick` stays `1`). Spec authoring and review stay single-pass.
+
+**Hard tournament guard:** when `agents.tournament.enabled` is `true` and the
+feature's `effort` is in `agents.tournament.efforts`, **never** silently
+downgrade from the configured `candidates` (2–3) to 1 single `implementer` on
+any slice or task batch without explicit user approval.
 
 1. **Seed identical RED state into isolated worktrees:** all candidates start
    from the exact same spec + `progress/tests_<name>.md` +
