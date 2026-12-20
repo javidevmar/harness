@@ -116,9 +116,12 @@ read-only exploration and multi-angle review. Effort lanes, both gates and the
    `progress/impl_<name>.md`, `progress/review_<name>.md`,
    `progress/tests_<name>.lock.json` and `progress/active/<name>.md`; reset
    `progress/current.md` to its template or next-step line.
-4. Commit atomically through `harness git commit ... --approved` —
-   **only with explicit user approval**. On `KO`, restore the previous state and
-   do not close.
+4. Commit through `harness git commit ... --approved` — **only with explicit
+   user approval** — as one atomic commit or N layered atomic commits for
+   multi-layer/large changes. Applies equally to non-feature branches
+   (`refactor/*`, `chore/*`, `fix/*`, `docs/*`); never bypass with raw
+   `git commit`. See [session-close](.agents/skills/session-close/SKILL.md).
+   On `KO`, restore the previous state and do not close.
 5. No temporary files, debug prints, orphaned worktrees or context-free TODOs.
 
 ## 6. If you are blocked
