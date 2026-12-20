@@ -102,10 +102,52 @@ def create_lock(
     feature_name: str,
     files: list[str],
     deleted: list[str] | None = None,
+    reason: str | None = None,
 ) -> Path:
-    """Hash every test file and write the immutable handoff lock."""
+    """Hash every test file and write the immutable handoff lock.
+
+    Initial creation is unrestricted; recreating an existing lock requires a
+    non-empty `reason` recording why test-generator re-sealed the manifest.
+    """
     _validate_feature_name(feature_name)
     root = Path(target).resolve()
+    path = lock_path(root, feature_name)
+
+    revision = 1
+    recreations: list[dict[str, Any]] = []
+    if path.exists():
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError(
+                f"lock already exists at {path.relative_to(root).as_posix()} "
+                "and only test-generator may recreate it: pass "
+                '--reason "<why>" to `harness test-lock create`. '
+                "`create` overwrites the manifest automatically (there are no "
+                "--overwrite or --handoff flags; "
+                f"progress/tests_{feature_name}.md and "
+                "specs/<NNN>_<feature>/tests.md are hashed automatically)."
+            )
+        clean_reason = reason.strip()
+        try:
+            existing = json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError) as exc:
+            raise ValueError(
+                f"existing lock file is unreadable: {exc}"
+            ) from None
+        if not isinstance(existing, dict):
+            existing = {}
+        prior_revision = existing.get("revision", 1)
+        if (
+            not isinstance(prior_revision, int)
+            or isinstance(prior_revision, bool)
+            or prior_revision < 1
+        ):
+            prior_revision = 1
+        prior_recreations = existing.get("recreations", [])
+        if isinstance(prior_recreations, list):
+            recreations = list(prior_recreations)
+        revision = prior_revision + 1
+        recreations.append({"revision": revision, "reason": clean_reason})
+
     persisted = [_normalize(root, item) for item in files]
     removed = sorted({_normalize(root, item) for item in (deleted or [])})
 
@@ -118,20 +160,21 @@ def create_lock(
 
     hashes: dict[str, str] = {}
     for relative in sorted(all_files):
-        path = root / relative
-        if not path.is_file():
+        test_path = root / relative
+        if not test_path.is_file():
             raise ValueError(f"test file does not exist: {relative}")
-        hashes[relative] = sha256_file(path)
+        hashes[relative] = sha256_file(test_path)
 
     document = {
         "version": LOCK_VERSION,
         "feature": feature_name,
+        "revision": revision,
+        "recreations": recreations,
         "handoff_path": handoff_relative if handoff.is_file() else None,
         "handoff_sha256": handoff_sha,
         "files": hashes,
         "deleted": removed,
     }
-    path = lock_path(root, feature_name)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     return path

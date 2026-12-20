@@ -68,12 +68,19 @@ git worktrees, and `agents.roles` option or `.agents/specs-project.md`
 ### `harness test-lock` (`cmd_lock_create`, `cmd_lock_verify`)
 
 ```bash
-harness test-lock create <feature> --files F [F ...] [--deleted D ...] [--target DIR]
+harness test-lock create <feature> --files F [F ...] [--deleted D ...] \
+                          [--reason TEXT] [--target DIR]
 harness test-lock verify <feature> [--target DIR]
 ```
 
 Calls `test_lock.create_lock()` or `test_lock.verify_lock()` against `--target`
-(default `.`).
+(default `.`). Initial creation needs no `--reason`; recreating an existing lock
+fails closed unless a non-empty `--reason "<why>"` is passed (owned exclusively
+by `test-generator`), which bumps `revision` and appends to `recreations`. The
+`create` help/epilog documents the exact flags and notes that `create`
+overwrites the manifest in place (no `--handoff` or `--overwrite` flags;
+`progress/tests_<feature>.md` and `specs/<NNN>_<feature>/tests.md` are hashed
+automatically).
 
 ### `harness merge-driver`
 

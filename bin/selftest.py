@@ -769,6 +769,40 @@ def check_test_lock(base: Path) -> None:
     assert document["handoff_path"] == "progress/tests_demo_feature.md"
     assert document["handoff_sha256"]
     assert document["deleted"] == []
+    assert document["revision"] == 1, document
+    assert document["recreations"] == [], document
+
+    # Recreating an existing lock without --reason fails closed with a hint.
+    recreate_args = [
+        *harness,
+        "test-lock",
+        "create",
+        "demo_feature",
+        "--files",
+        "tests/test_demo.py",
+        "--target",
+        target,
+    ]
+    missing_reason = must_fail(recreate_args)
+    expect(missing_reason, "only test-generator may recreate it")
+    expect(missing_reason, "--reason")
+    expect(missing_reason, "--overwrite")
+    expect(missing_reason, "--handoff")
+    expect(missing_reason, "hashed automatically")
+    blank_reason = must_fail([*recreate_args, "--reason", "   "])
+    expect(blank_reason, "only test-generator may recreate it")
+    assert read_json(lock)["revision"] == 1
+
+    # Recreating with --reason bumps revision and records the audit trail.
+    recreated = must_run(
+        [*recreate_args, "--reason", "fix flaky fixture"]
+    )
+    expect(recreated, "OK:")
+    recreated_doc = read_json(lock)
+    assert recreated_doc["revision"] == 2, recreated_doc
+    assert recreated_doc["recreations"] == [
+        {"revision": 2, "reason": "fix flaky fixture"}
+    ], recreated_doc
 
     verify = [*harness, "test-lock", "verify", "demo_feature", "--target", target]
     must_run(verify)
@@ -806,11 +840,19 @@ def check_test_lock(base: Path) -> None:
             "tests/test_demo.py",
             "--deleted",
             "tests/test_gone.py",
+            "--reason",
+            "record removed legacy test",
             "--target",
             target,
         ]
     )
     must_run(verify)
+    deleted_doc = read_json(lock)
+    assert deleted_doc["revision"] == 3, deleted_doc
+    assert [entry["reason"] for entry in deleted_doc["recreations"]] == [
+        "fix flaky fixture",
+        "record removed legacy test",
+    ], deleted_doc
     gone = target / "tests/test_gone.py"
     gone.write_text("def test_gone():\n    pass\n", encoding="utf-8")
     resurrected = must_fail(verify)
@@ -829,6 +871,8 @@ def check_test_lock(base: Path) -> None:
             "demo_feature",
             "--files",
             "../outside.py",
+            "--reason",
+            "verify path escape still fails",
             "--target",
             target,
         ]

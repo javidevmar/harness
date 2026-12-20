@@ -25,7 +25,7 @@ harness init [TARGET] [--name NAME] [--description TEXT] [--mode link|vendor] \
              [--runners RUNNERS] [--with DOCS] [--force]
 harness sync [TARGET]
 harness doctor [TARGET] [--run-checks] [--strict]
-harness test-lock create <feature> --files F [F ...] [--deleted D ...] [--target DIR]
+harness test-lock create <feature> --files F [F ...] [--deleted D ...] [--reason TEXT] [--target DIR]
 harness test-lock verify <feature> [--target DIR]
 harness merge-driver feature-list <base> <ours> <theirs>
 harness git <prepare|commit|push|pr|sync-stack> ... --approved [--json]

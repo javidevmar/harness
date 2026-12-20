@@ -8,7 +8,7 @@ Usage:
     harness sync [TARGET]
     harness doctor [TARGET] [--run-checks] [--strict]
     harness test-lock create <feature> --files F [F ...] [--deleted D ...]
-                            [--target DIR]
+                            [--reason TEXT] [--target DIR]
     harness test-lock verify <feature> [--target DIR]
     harness merge-driver feature-list <base> <ours> <theirs>
     harness git prepare <feature> [--initiative NAME] [--remote R] [--base B]

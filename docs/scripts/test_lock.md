@@ -26,7 +26,7 @@ implementation.
 | `SPEC_DIR_RE` | `^\d{3}_[a-z0-9][a-z0-9_-]*$` — valid spec folder pattern. |
 | `sha256_file(path)` | Streams a file in 1 MiB chunks and returns its hex SHA-256 digest. |
 | `lock_path(target, feature_name, progress_dir=None)` | Validates `feature_name`, resolves `progress_dir` (honoring `paths.progress` in `harness.config.json`, defaulting to `progress`), and returns `<progress_dir>/tests_<feature_name>.lock.json`. |
-| `create_lock(target, feature_name, files, deleted=None)` | Validates `feature_name`, normalizes all paths relative to `target` (rejecting any path that escapes `target`), automatically includes `specs/<NNN>_<feature>/tests.md` if present, hashes `progress/tests_<feature>.md` if present, hashes every file in `files`, and writes the lock JSON. Returns the lock `Path`. |
+| `create_lock(target, feature_name, files, deleted=None, reason=None)` | Validates `feature_name`, normalizes all paths relative to `target` (rejecting any path that escapes `target`), automatically includes `specs/<NNN>_<feature>/tests.md` if present, hashes `progress/tests_<feature>.md` if present, hashes every file in `files`, and writes the lock JSON. Initial creation writes `revision: 1` and `recreations: []`; when the lock already exists, a non-empty `reason` is required, `revision` increments, and `{"revision": <n>, "reason": <reason>}` is appended to `recreations` (prior entries preserved). Returns the lock `Path`. |
 | `verify_lock(target, feature_name)` | Reads the lock JSON and verifies the handoff file, every locked file, and every deleted file. Returns a `list[str]` of discrepancies (empty list means valid). |
 
 ### Lock File Schema (`progress/tests_<feature>.lock.json`)
@@ -35,6 +35,13 @@ implementation.
 {
   "version": 1,
   "feature": "user_login",
+  "revision": 2,
+  "recreations": [
+    {
+      "revision": 2,
+      "reason": "fix flaky fixture"
+    }
+  ],
   "handoff_path": "progress/tests_user_login.md",
   "handoff_sha256": "<hex-sha256 or null>",
   "files": {
@@ -52,6 +59,13 @@ implementation.
 - **When creating (`create_lock`)** raises `ValueError` (converted by `cli.py`
   to `KO: <reason>` and exit code `1`) if:
   - `feature_name` does not match `^[a-z0-9][a-z0-9_-]*$`.
+  - The lock file already exists and `--reason` is missing or blank; the error
+    states that only `test-generator` may recreate a lock, that a non-empty
+    `--reason "<why>"` is required, that `create` overwrites the manifest
+    automatically, and that there are no `--overwrite`/`--handoff` flags (the
+    handoff `progress/tests_<feature>.md` and spec
+    `specs/<NNN>_<feature>/tests.md` are hashed automatically).
+  - An existing lock file is unreadable JSON.
   - Any path in `files` or `deleted` escapes `target` (e.g., `../outside.py`).
   - Any file in `files` does not exist or is not a regular file.
 - **When verifying (`verify_lock`)** returns discrepancy strings (non-empty
