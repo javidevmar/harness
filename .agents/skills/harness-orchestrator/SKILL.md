@@ -170,6 +170,17 @@ any slice or task batch without explicit user approval.
 
 ## Mechanical gate and deterministic git
 
+- **TDD handoff and test-lock ownership**: `test-generator` alone edits tests
+  and creates/recreates the lock; the leader verifies it and forwards
+  `progress/tests_<feature>.md` by reference before launching `implementer`.
+- **Pre-reviewer mechanical gate:** before delegating work to `reviewer`, run
+  `harness preflight <feature>` (add `--target <repo>` when not in the target
+  root). It fails closed on unchecked `tasks.md` items, `test-lock` verification
+  discrepancies, any changed/untracked test file missing from
+  `progress/tests_<feature>.lock.json` (`files` or `deleted`), and a failing
+  `./init.sh --strict` (use `--skip-init` only for isolated debugging and
+  `--json` for machine-readable checks). Route failures to the owning role
+  (`test-generator` or `implementer`) before starting review.
 - Let `./init.sh --strict` handle mechanical verification (`test-lock verify`,
   `## Slice`, `tests.md` coverage, protected paths and project checks) so
   reviewers focus on semantic quality.

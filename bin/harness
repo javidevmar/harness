@@ -10,6 +10,7 @@ Usage:
     harness test-lock create <feature> --files F [F ...] [--deleted D ...]
                             [--reason TEXT] [--target DIR]
     harness test-lock verify <feature> [--target DIR]
+    harness preflight <feature> [--target DIR] [--skip-init] [--json]
     harness merge-driver feature-list <base> <ours> <theirs>
     harness git prepare <feature> [--initiative NAME] [--remote R] [--base B]
                        [--target DIR] --approved [--json]

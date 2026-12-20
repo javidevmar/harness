@@ -912,6 +912,98 @@ def check_test_lock(base: Path) -> None:
     must_run(installed_validate(target))
 
 
+def check_preflight(base: Path) -> None:
+    target = install_target(base, "preflight-vendor")
+    set_features(
+        target,
+        [feature(name="preflight_demo", sdd=True, status="in_progress")],
+    )
+    spec = write_spec(target, 1, "preflight_demo")
+    locked_test = target / "tests/test_demo.py"
+    locked_test.parent.mkdir()
+    locked_test.write_text("def test_demo():\n    assert True\n", encoding="utf-8")
+    unlocked_test = target / "tests/test_unlocked.py"
+    unlocked_test.write_text("def test_unlocked():\n    assert True\n", encoding="utf-8")
+    (target / "progress/tests_preflight_demo.md").write_text(
+        "# Handoff\n\nTHIS IS THE TESTS\n", encoding="utf-8"
+    )
+    harness = [PYTHON, HARNESS]
+    create_args = [
+        *harness,
+        "test-lock",
+        "create",
+        "preflight_demo",
+        "--files",
+        "tests/test_demo.py",
+        "--target",
+        target,
+    ]
+    must_run(create_args)
+    git(target, "init", "-b", "main")
+    git(target, "config", "user.name", "Harness Test")
+    git(target, "config", "user.email", "test@example.invalid")
+    git(target, "add", "-A")
+    git(target, "commit", "-m", "chore: baseline")
+
+    preflight = [*harness, "preflight", "preflight_demo", "--target", target]
+
+    # Unchecked spec task fails clearly.
+    tasks_file = spec / "tasks.md"
+    original_tasks = tasks_file.read_text(encoding="utf-8")
+    tasks_file.write_text(
+        original_tasks + "- [ ] T2 — Later. Covers: R1.\n", encoding="utf-8"
+    )
+    unchecked = must_fail([*preflight, "--skip-init", "--json"])
+    assert unchecked.returncode == 1
+    unchecked_doc = json.loads(unchecked.stdout)
+    assert unchecked_doc["status"] == "KO", unchecked_doc
+    task_check = {
+        item["name"]: item for item in unchecked_doc["checks"]
+    }["tasks"]
+    assert not task_check["ok"], task_check
+    assert any("T2" in issue for issue in task_check["issues"]), task_check
+    assert {item["name"]: item for item in unchecked_doc["checks"]}["init"][
+        "skipped"
+    ] is True
+    tasks_file.write_text(original_tasks, encoding="utf-8")
+
+    # A modified test file missing from the lock manifest fails coverage.
+    unlocked_test.write_text(
+        "def test_unlocked():\n    assert False\n", encoding="utf-8"
+    )
+    uncovered = must_fail([*preflight, "--skip-init", "--json"])
+    assert uncovered.returncode == 1
+    uncovered_doc = json.loads(uncovered.stdout)
+    assert uncovered_doc["status"] == "KO", uncovered_doc
+    lock_check = {
+        item["name"]: item for item in uncovered_doc["checks"]
+    }["test_lock"]
+    assert not lock_check["ok"], lock_check
+    assert any(
+        "tests/test_unlocked.py" in issue for issue in lock_check["issues"]
+    ), lock_check
+    unlocked_test.write_text(
+        "def test_unlocked():\n    assert True\n", encoding="utf-8"
+    )
+
+    # All tasks checked, modified test file locked, and ./init.sh --strict green.
+    locked_test.write_text(
+        "def test_demo():\n    assert True\n    # covered\n", encoding="utf-8"
+    )
+    must_run(
+        [
+            *create_args,
+            "--reason",
+            "preflight locked test update",
+        ]
+    )
+    passed = must_run([*preflight, "--json"])
+    assert passed.returncode == 0
+    passed_doc = json.loads(passed.stdout)
+    assert passed_doc["status"] == "OK", passed_doc
+    assert all(item["ok"] for item in passed_doc["checks"]), passed_doc
+
+
 # --------------------------------------------------------------------------
 # 5. SDD invariants
 # --------------------------------------------------------------------------
@@ -2571,6 +2663,7 @@ def main() -> int:
         ("obsolete file cleanup on sync", check_obsolete_cleanup),
         ("vendor sync git-state warnings", check_vendor_sync_git_state),
         ("test-lock lifecycle", check_test_lock),
+        ("preflight CLI", check_preflight),
         ("SDD invariants", check_sdd_invariants),
         ("effort lanes", check_efforts),
         ("parallel progress", check_parallel),
@@ -2593,7 +2686,7 @@ def main() -> int:
         "selftest: OK (schema + runner selection + t3-code/antigravity/opencode/"
         "generic/combined installs + docs exclusion + sync + vendor sync "
         "git-state warnings + recovery + strict gate + test-lock lifecycle + "
-        "SDD invariants + effort lanes + parallel progress + protected paths + "
+        "preflight CLI + SDD invariants + effort lanes + parallel progress + protected paths + "
         "feature_list merge driver + deterministic git CLI + git sync-main CLI + "
         "worktree CLI + doctor hygiene warnings + external feature sources)"
     )

@@ -27,6 +27,7 @@ harness sync [TARGET]
 harness doctor [TARGET] [--run-checks] [--strict]
 harness test-lock create <feature> --files F [F ...] [--deleted D ...] [--reason TEXT] [--target DIR]
 harness test-lock verify <feature> [--target DIR]
+harness preflight <feature> [--target DIR] [--skip-init] [--json]
 harness merge-driver feature-list <base> <ours> <theirs>
 harness git <prepare|commit|push|pr|sync-stack|sync-main> ... --approved [--json]
 harness git sync-main [--remote R] [--branch B] [--target DIR] --approved [--json]
@@ -70,4 +71,5 @@ What `bin/harness` itself does before calling `main()`:
 - [`bin/harness_lib/merge_driver.py`](merge_driver.md)
 - [`bin/harness_lib/worktree.py`](worktree.md)
 - [`bin/harness_lib/feature_sources.py`](feature_sources.md)
+- [`bin/harness_lib/preflight.py`](preflight.md)
 - [`bin/harness_lib/__init__.py`](harness_lib_init.md)
