@@ -56,14 +56,26 @@ harness git prepare <feature> [--prefix {feature,chore,fix,docs,refactor}] \
 ### `harness git commit` (`git_commit`)
 
 ```bash
-harness git commit --message MSG (--files F [F ...] | --all-tracked) \
-                   [--create-branch BRANCH] [--target DIR] --approved [--json]
+harness git commit --message MSG \
+  (--files F [F ...] | --files-from-stdin | --staged | --all-tracked) \
+  [--create-branch BRANCH] [--target DIR] --approved [--json]
 ```
 
 - Validates the first line of `--message` (`-m`) against `CONVENTIONAL_RE`:
   `^(feat|fix|docs|refactor|test|chore|perf|ci|build|style)(\([a-z0-9_./-]+\))?!?: .+$`.
-- Requires either `--files` (`git add -- ...`) or `--all-tracked` (`git add -u`),
-  and fails if nothing ends up staged.
+- Requires exactly one staging mode (fails closed with `KO: specify exactly one
+  of --files, --files-from-stdin, --staged or --all-tracked` if none or more
+  than one is supplied):
+  - `--files F [F ...]`: stages the listed paths via `git add -- <paths...>`
+    (literal argv paths, never shell-expanded globs; quote bracket paths such
+    as `web/app/elecciones/[id]/page.tsx` in `zsh`).
+  - `--files-from-stdin`: reads newline-delimited paths from stdin, strips
+    surrounding whitespace, ignores blank lines, and fails closed if no paths
+    are provided.
+  - `--staged`: commits entries already in the index without running `git add`;
+    fails closed if nothing is staged.
+  - `--all-tracked`: stages tracked modifications via `git add -u`.
+- Fails if nothing ends up staged.
 - Optional `--create-branch`: validates the branch name (`git check-ref-format`),
   refuses protected branches (`main`, `master`, `development`, plus
   `git.protected_branches` from `harness.config.json`), refuses existing local

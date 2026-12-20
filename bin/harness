@@ -13,8 +13,9 @@ Usage:
     harness merge-driver feature-list <base> <ours> <theirs>
     harness git prepare <feature> [--initiative NAME] [--remote R] [--base B]
                        [--target DIR] --approved [--json]
-    harness git commit --message MSG (--files F [F ...] | --all-tracked)
-                      [--target DIR] --approved [--json]
+    harness git commit --message MSG (--files F [F ...] | --files-from-stdin |
+                                      --staged | --all-tracked)
+                      [--create-branch BRANCH] [--target DIR] --approved [--json]
     harness git push --remote R [--stack] [--target DIR] --approved [--json]
     harness git pr --title T --body-file F [--base B] [--remote R] [--stack]
                    [--target DIR] --approved [--json]

@@ -179,7 +179,25 @@ During feature delivery, every state-changing git/GitHub operation goes through
      --message "feat: add user login" \
      --all-tracked \
      --approved
+
+   # Read newline-delimited paths from stdin (avoids zsh glob errors on [id] paths)
+   printf '%s\n' 'web/app/elecciones/[id]/page.tsx' | \
+     harness git commit \
+       --message "fix: update election page" \
+       --files-from-stdin \
+       --approved
+
+   # Commit already-staged index entries without running git add
+   git add src/login.py
+   harness git commit \
+     --message "feat: add user login" \
+     --staged \
+     --approved
    ```
+   Exactly one of `--files`, `--files-from-stdin`, `--staged`, or
+   `--all-tracked` is required. Quote paths containing brackets or glob
+   characters in `zsh` (e.g. `--files 'web/app/elecciones/[id]/page.tsx'`), or
+   pass them through `--files-from-stdin`.
 
 4. **Push the feature branch or stack** (refuses protected branches):
    ```bash

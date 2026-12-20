@@ -75,12 +75,14 @@ def run(
     args: list[Any],
     cwd: Path | None = None,
     env: dict[str, str] | None = None,
+    input_text: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [str(item) for item in args],
         cwd=cwd,
         env=env,
-        stdin=subprocess.DEVNULL,
+        input=input_text,
+        stdin=None if input_text is not None else subprocess.DEVNULL,
         text=True,
         capture_output=True,
     )
@@ -105,8 +107,9 @@ def must_run(
     args: list[Any],
     cwd: Path | None = None,
     env: dict[str, str] | None = None,
+    input_text: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    result = run(args, cwd, env)
+    result = run(args, cwd, env, input_text)
     assert result.returncode == 0, (
         f"command failed ({result.returncode}): {' '.join(map(str, args))}\n"
         f"{output(result)}"
@@ -118,8 +121,9 @@ def must_fail(
     args: list[Any],
     cwd: Path | None = None,
     env: dict[str, str] | None = None,
+    input_text: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    result = run(args, cwd, env)
+    result = run(args, cwd, env, input_text)
     assert result.returncode != 0, (
         f"command should have failed: {' '.join(map(str, args))}\n"
         f"{output(result)}"
@@ -1490,6 +1494,96 @@ def check_git_cli(base: Path) -> None:
     expect(existing_create, "branch feature/from_dirty already exists")
 
     (work / "another.txt").unlink()
+
+    # --files-from-stdin handles literal bracket paths without shell expansion.
+    bracket_rel = "web/app/elecciones/[id]/page.tsx"
+    bracket_file = work / bracket_rel
+    bracket_file.parent.mkdir(parents=True)
+    bracket_file.write_text("export default function Page() {}\n", encoding="utf-8")
+    empty_stdin = must_fail(
+        [
+            *command,
+            "commit",
+            "--message",
+            "feat: reject empty stdin",
+            "--files-from-stdin",
+            "--target",
+            work,
+            "--approved",
+        ],
+        input_text="\n   \n",
+    )
+    expect(empty_stdin, "--files-from-stdin received no paths")
+    stdin_commit = must_run(
+        [
+            *command,
+            "commit",
+            "--message",
+            "feat: add bracket route",
+            "--files-from-stdin",
+            "--target",
+            work,
+            "--approved",
+            "--json",
+        ],
+        input_text=f"\n  {bracket_rel}  \n\n",
+    )
+    assert json.loads(stdin_commit.stdout)["status"] == "OK", stdin_commit.stdout
+    show = git(work, "show", "--name-only", "--pretty=format:", "HEAD")
+    assert bracket_rel in show.stdout, show.stdout
+
+    # --staged commits already-staged entries and fails closed when empty.
+    (work / "staged.txt").write_text("staged\n", encoding="utf-8")
+    (work / "unstaged.txt").write_text("unstaged\n", encoding="utf-8")
+    git(work, "add", "staged.txt")
+    staged_commit = must_run(
+        [
+            *command,
+            "commit",
+            "--message",
+            "feat: commit staged only",
+            "--staged",
+            "--target",
+            work,
+            "--approved",
+            "--json",
+        ]
+    )
+    assert json.loads(staged_commit.stdout)["status"] == "OK", staged_commit.stdout
+    show = git(work, "show", "--name-only", "--pretty=format:", "HEAD")
+    assert "staged.txt" in show.stdout, show.stdout
+    assert "unstaged.txt" not in show.stdout, show.stdout
+    nothing_staged = must_fail(
+        [
+            *command,
+            "commit",
+            "--message",
+            "feat: nothing staged",
+            "--staged",
+            "--target",
+            work,
+            "--approved",
+        ]
+    )
+    expect(nothing_staged, "nothing staged to commit")
+
+    # Conflicting staging flags fail closed.
+    conflict = must_fail(
+        [
+            *command,
+            "commit",
+            "--message",
+            "feat: conflicting flags",
+            "--staged",
+            "--files",
+            "unstaged.txt",
+            "--target",
+            work,
+            "--approved",
+        ]
+    )
+    expect(conflict, "specify exactly one of --files")
+    (work / "unstaged.txt").unlink()
     must_fail(
         [
             *command,
