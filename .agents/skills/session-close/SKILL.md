@@ -43,10 +43,19 @@ Before modifying `feature_list.json` or `progress/`, verify:
    remains in the repository.
 6. **Atomic commit (only with explicit commit approval)**:
    ```bash
-   harness git commit [--create-branch feature/<name>] --message "<conventional>" --files <paths...> --approved
+   harness git commit [--create-branch feature/<name>] --message "<conventional>" \
+     (--files <paths...> | --files-from-stdin | --staged | --all-tracked) \
+     --approved
    ```
    Use `--create-branch` when reviewed edits sit on a base branch and need a
-   new local feature branch from `HEAD` before committing. Require `OK`. If it
-   returns `KO`, restore `feature_list.json` and the removed artifacts rather
-   than leaving a half-closed state. Never push without separate explicit
-   approval.
+   new local feature branch from `HEAD` before committing. Use exactly one
+   staging mode: `--files` for explicit paths, `--files-from-stdin` to read
+   newline-delimited paths from stdin (no shell glob expansion), `--staged` to
+   commit entries already in the index without running `git add`, or
+   `--all-tracked` for tracked modifications. Always quote paths containing
+   brackets or glob characters in `zsh` (e.g.
+   `--files 'web/app/elecciones/[id]/page.tsx'`) or pass them via
+   `--files-from-stdin`; an unquoted `[id]` triggers a `zsh` `no matches found`
+   error. Require `OK`. If it returns `KO`, restore `feature_list.json` and
+   the removed artifacts rather than leaving a half-closed state. Never push
+   without separate explicit approval.

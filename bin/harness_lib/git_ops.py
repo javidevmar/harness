@@ -7,7 +7,7 @@ returns `(ok, payload)` so the caller can print `OK` or `KO: <reason>`.
 Subcommands:
     prepare     fetch, fast-forward the base branch and create the feature
                 branch (or the next gh-stack layer)
-    commit      stage the given paths (or tracked files) and commit
+    commit      stage the given paths (or commit --staged/--all-tracked)
     push        push the current branch, optionally through gh-stack
     pr          open the PR (or submit the stack) and set its title/body
     sync-stack  reconcile a gh-stack with GitHub; never auto-resolves conflicts
@@ -339,6 +339,8 @@ def git_commit(
     message: str,
     *,
     files: list[str] | None = None,
+    files_from_stdin: bool = False,
+    staged: bool = False,
     all_tracked: bool = False,
     create_branch: str | None = None,
     approved: bool = False,
@@ -353,8 +355,18 @@ def git_commit(
     first_line = message.splitlines()[0] if message else ""
     if not CONVENTIONAL_RE.match(first_line):
         return _ko("commit message does not follow conventional commit format")
-    if not files and not all_tracked:
-        return _ko("specify --files or --all-tracked")
+    modes = [bool(files), files_from_stdin, staged, all_tracked]
+    if sum(modes) != 1:
+        return _ko(
+            "specify exactly one of --files, --files-from-stdin, --staged or "
+            "--all-tracked"
+        )
+    if files_from_stdin:
+        files = [
+            line.strip() for line in sys.stdin.read().splitlines() if line.strip()
+        ]
+        if not files:
+            return _ko("--files-from-stdin received no paths")
 
     target = Path(target).resolve()
     if create_branch is not None:
@@ -368,11 +380,13 @@ def git_commit(
         if _local_branch(target, create_branch):
             return _ko(f"branch {create_branch} already exists")
 
-    if files:
+    if staged:
+        add = None
+    elif files:
         add = _git(target, "add", "--", *files)
     else:
         add = _git(target, "add", "-u")
-    if add.returncode != 0:
+    if add is not None and add.returncode != 0:
         return _ko(f"git add failed: {_detail(add)}")
 
     staged = _git(target, "diff", "--cached", "--name-only")
@@ -644,6 +658,16 @@ def _add_commands(sub: argparse._SubParsersAction) -> None:
     )
     commit.add_argument("--message", "-m", required=True)
     commit.add_argument("--files", nargs="+")
+    commit.add_argument(
+        "--files-from-stdin",
+        action="store_true",
+        help="read newline-delimited paths from stdin",
+    )
+    commit.add_argument(
+        "--staged",
+        action="store_true",
+        help="commit already-staged index entries without running git add",
+    )
     commit.add_argument("--all-tracked", action="store_true")
     commit.add_argument(
         "--create-branch",
@@ -694,6 +718,8 @@ def _dispatch(args: argparse.Namespace) -> int:
             target,
             args.message,
             files=args.files,
+            files_from_stdin=args.files_from_stdin,
+            staged=args.staged,
             all_tracked=args.all_tracked,
             create_branch=args.create_branch,
             approved=args.approved,

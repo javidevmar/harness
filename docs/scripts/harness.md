@@ -29,6 +29,7 @@ harness test-lock create <feature> --files F [F ...] [--deleted D ...] [--target
 harness test-lock verify <feature> [--target DIR]
 harness merge-driver feature-list <base> <ours> <theirs>
 harness git <prepare|commit|push|pr|sync-stack> ... --approved [--json]
+# commit staging modes (exactly one): --files F... | --files-from-stdin | --staged | --all-tracked
 harness worktree create <name> [--base REF] [--branch BRANCH] \
                          [--target DIR] [--root DIR] [--skip-setup] [--json]
 harness worktree clean [--target DIR] [--root DIR] [--dry-run] \
