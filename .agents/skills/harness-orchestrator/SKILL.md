@@ -34,10 +34,19 @@ cleanups, follow-up UI tweaks) — **MUST** be delegated to the configured
 `coding` tier (`implementer`).
 
 When receiving rapid user feedback (e.g., UI polish loops), batch related
-tweaks into a single delegation rather than cascading `delegate_task` +
-`task_cancel` churn.
+tweaks and consecutive small review/UI micro-fixes into a single delegated turn
+rather than cascading `delegate_task` + `task_cancel` churn or firing
+back-to-back micro-delegations.
 
 ## Native runtime mapping
+
+- **Antigravity inside T3 Code (ACP):** T3 Code orchestration tools
+  (`delegate_task`, `orchestrator_capabilities`, `task_status`, `tool_search`,
+  `tool_call`) are exposed through the `t3-code` MCP server — e.g. declared as
+  `mcp_t3-code_delegate_task`, or invoked via `call_mcp_tool` targeting server
+  `t3-code`, **never** as an unprefixed native tool name `delegate_task`. Check
+  declared MCP tool names before fanning out parallel delegations to avoid
+  parallel `unknown tool` failures.
 
 - **Antigravity:** launch roles with `invoke_subagent`; for small corrections in
   the same feature, resume the live child via `send_message` instead of paying a
