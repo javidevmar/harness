@@ -48,6 +48,11 @@ attention on semantic quality below.
 - **Synchronized truth:** when schema, models, migrations, docs or harness
   `templates/`/`adapters/` change, verify every counterpart updated in the same
   change. Inherited harness files must stay unmodified in targets.
+- **Bounded interactive checks:** wrap any interactive browser/server check
+  (`agent-browser eval`, dev-server smoke checks, etc.) in an explicit shell
+  timeout, never an unbounded async Promise. Before returning a verdict or
+  handing control back, verify every spawned dev server, browser daemon and
+  background task is terminated (no orphans left running).
 
 ## 4. Redundancy and simplicity (Ponytail-aware)
 
