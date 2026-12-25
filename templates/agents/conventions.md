@@ -26,10 +26,15 @@ harness defaults.
 
 ## Dependencies
 
-- No dependency is added without explicit user consent.
+- Before implementation, analyze whether a new dependency is better than the
+  standard library/existing code, and whether adding, replacing or removing a
+  new or existing dependency would improve the project. Record it in
+  `design.md` `## Dependencies` (or `progress/current.md` / `active/<name>.md`
+  for `quick` / `sdd: false`).
+- No dependency is added, replaced or removed without explicit user consent.
 - Propose: what problem it solves, why the standard library or an existing
-  dependency is not enough, maintenance cost.
-- Install with: TODO (the project's package manager).
+  dependency is not enough, alternatives, maintenance/security cost.
+- Install or remove with: TODO (the project's package manager).
 
 ## Errors and logging
 

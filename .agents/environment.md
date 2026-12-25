@@ -22,8 +22,9 @@ Context for AI agents. General index: [`../AGENTS.md`](../AGENTS.md).
 ```
 
 This runs `bin/validate.py --run-checks`: structural validation, test-lock
-verification for `in_progress` features, `## Slice` and `tests.md` checks, the
-project checks in `harness.config.json` (for this repo, the self-test).
+verification for `in_progress` features, `## Slice`, `## Dependencies` and
+`tests.md` checks, the project checks in `harness.config.json` (for this repo,
+the self-test).
 
 Run only the structural validator, optionally with the protected-path guard:
 

@@ -45,5 +45,5 @@ TODO: one paragraph. Its responsibility, its runtime, and what it does not do.
 
 ## Dependencies
 
-- No new dependency without explicit user consent. Propose it in the feature
-  spec first.
+- No new, replaced or removed dependency without explicit user consent. Record
+  the add/replace/remove analysis in the feature spec `## Dependencies` first.

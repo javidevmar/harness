@@ -43,8 +43,12 @@ attention on semantic quality below.
 - **Repo rules:** verify modified files respect `.agents/architecture.md`,
   `.agents/conventions.md` and `.agents/style.md` (boundaries, naming, errors,
   logging).
-- **Dependencies and hygiene:** no new dependency without explicit user consent;
-  no secrets, debug prints, temporary files or context-free TODOs.
+- **Dependencies and hygiene:** verify `## Dependencies` in `design.md` (or the
+  pre-implementation record in `progress/current.md` / `active/<name>.md` for
+  `quick` / `sdd: false`) analyzes adding, replacing or removing new or existing
+  dependencies; fail on missing analysis or any dependency change without
+  explicit user consent. No secrets, debug prints, temporary files or
+  context-free TODOs.
 - **Synchronized truth:** when schema, models, migrations, docs or harness
   `templates/`/`adapters/` change, verify every counterpart updated in the same
   change. Inherited harness files must stay unmodified in targets.
@@ -142,6 +146,10 @@ lines; never edit code or tests yourself):
 
 ## Traceability & test quality
 - R1: [x] proven by `test_...` (`path:line`)
+
+## Dependencies
+- Analysis recorded (`## Dependencies` or quick progress record): yes | no
+- Consent: none | approved `<package>` | unauthorized change found
 
 ## Redundancy & simplicity
 - Level: `ponytail-review` (`lite` | `full` | `ultra`) | built-in YAGNI fallback

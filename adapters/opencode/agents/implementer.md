@@ -66,7 +66,9 @@ Load `.agents/skills/tdd-handoff/SKILL.md`. Implement exactly one
 - Never edit tests to pass, relax assertions or fix fixtures.
 - Never invent requirements or design decisions; stop for a spec amendment.
 - If a tool fails unexpectedly, stop and report `blocked`; never improvise.
-- No new dependency without explicit user consent.
+- No new dependency without explicit user consent. Never add, replace or remove a
+  dependency not recorded in the approved `## Dependencies` decision; stop for a
+  spec amendment or user consent instead.
 - Never commit, push or mark `done`; the leader closes with reviewer and user approval.
 
 ## Output

@@ -29,8 +29,9 @@ queue or bitácora.
   `.agents/checkpoints-project.md`.
 - Effort lanes (`quick` / `standard` / `complex`) and safe parallelism with
   `progress/active/<name>.md`.
-- Validator covers runners/roles, `## Slice`, `tests.md` coverage, locks and
-  `--check-protected-paths`; `bin/selftest.py` asserts behavior only.
+- Validator covers runners/roles, `## Slice`, `## Dependencies`, `tests.md`
+  coverage, locks and `--check-protected-paths`; `bin/selftest.py` asserts
+  behavior only.
 - Feature queue, EARS spec template, bitácora, final-state `review-checklist`
   skill with project checkpoints in `.agents/checkpoints-project.md`,
   link/vendor installer, sync and doctor.

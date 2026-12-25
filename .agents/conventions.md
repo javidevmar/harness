@@ -47,10 +47,18 @@ facts.
   standard library and bash only.
 - Do not add a dependency to the harness to solve a problem a few lines of
   stdlib can solve.
-- In a target project, no new dependency without explicit user consent. Propose
-  it first: what problem it solves, why the standard library or an existing
-  dependency is not enough, and the maintenance cost.
-- Install dependencies with the project's own package manager, never by hand.
+- Before implementing any feature, analyze whether a new dependency is better
+  than standard library/existing code, and whether adding, replacing or removing
+  a new or existing dependency would improve the project. SDD features record
+  the analysis in `design.md` `## Dependencies`; `quick` / `sdd: false` features
+  record it in `progress/current.md` (or `progress/active/<name>.md`) before
+  implementation.
+- In a target project, no dependency is added, replaced or removed without
+  explicit user consent. Propose it first: what problem it solves, why the
+  standard library or an existing dependency is not enough, alternatives, and
+  maintenance/security cost.
+- Install or remove dependencies with the project's own package manager, never
+  by hand.
 
 ## Errors and logging
 

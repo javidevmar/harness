@@ -19,9 +19,10 @@ This workflow ships to target projects; the harness source repo runs with
 A `standard`/`complex` feature gets `specs/<NNN>_<name>/` (3-digit `id` + `name`,
 e.g. `specs/006_polls_fetch/`) when it leaves `pending`: `requirements.md`
 (strict EARS), `design.md` (`## Slice`: `Entry point`, `Layers`, `Demo`,
-`Enabler`; enforced), `tasks.md` (`T1` walking skeleton) and `tests.md` (R/T
-table). `quick` has no spec and cannot be `sdd: true`; `sdd: false` keeps its
-mapping in the handoff only.
+`Enabler`; `## Dependencies`: `New dependency`, `Existing dependencies`,
+`Consent`; both enforced), `tasks.md` (`T1` walking skeleton) and `tests.md`
+(R/T table). `quick` has no spec and cannot be `sdd: true`; `sdd: false` keeps
+its mapping in the handoff only.
 
 ## Inherited docs and `-project` siblings
 

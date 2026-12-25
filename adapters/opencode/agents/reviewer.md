@@ -42,9 +42,10 @@ approve or reject; never edit code, tests, specs, progress beyond
    lock.
 5. Rules and simplicity: architecture, conventions, style, data-model sources
    of truth, docs updated, inherited docs and `.harness/**` unmodified, no
-   tests asserting docs/layout/filenames. Shared harness changes update
-   `templates/`. Audit for redundancy/bloat using `ponytail-review` at its
-   active level (or YAGNI fallback) and justify any kept abstraction against
+   tests asserting docs/layout/filenames. Verify the dependency analysis exists
+   and any add/replace/remove has explicit user consent. Shared harness changes
+   update `templates/`. Audit for redundancy/bloat using `ponytail-review` at
+   its active level (or YAGNI fallback) and justify any kept abstraction against
    `R<n>`, boundaries or `Enabler: yes`.
 6. Branch/PR evidence: current `feature/<name>`, selected remote/base, fetched
    SHAs, epic order and predecessor gates, actual PR state (not ancestry), one

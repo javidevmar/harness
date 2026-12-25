@@ -99,6 +99,10 @@ REQUIREMENT_REF_RE = re.compile(r"\bR(\d+)\b")
 REQUIREMENT_RANGE_RE = re.compile(r"\bR(\d+)\s*[–-]\s*R(\d+)\b")
 SLICE_HEADING_RE = re.compile(r"^##\s+Slice\b", re.MULTILINE | re.IGNORECASE)
 SLICE_LABELS = ("entry point", "layers", "demo", "enabler")
+DEPENDENCIES_HEADING_RE = re.compile(
+    r"^##\s+Dependencies\b", re.MULTILINE | re.IGNORECASE
+)
+DEPENDENCY_LABELS = ("new dependency", "existing dependencies", "consent")
 VALID_RUNNERS = {"t3-code", "antigravity", "opencode", "generic"}
 VALID_ROLES = {
     "leader",
@@ -919,6 +923,21 @@ def validate_feature_list(
                     f"{label}: design.md Slice is missing: "
                     f"{', '.join(missing_labels)}"
                 )
+            if not DEPENDENCIES_HEADING_RE.search(design_text):
+                report.fail(
+                    f"{label}: design.md has no '## Dependencies' section"
+                )
+            else:
+                missing_dependency_labels = [
+                    needle
+                    for needle in DEPENDENCY_LABELS
+                    if needle not in lowered
+                ]
+                if missing_dependency_labels:
+                    report.fail(
+                        f"{label}: design.md Dependencies is missing: "
+                        f"{', '.join(missing_dependency_labels)}"
+                    )
 
         task_ids = [int(value) for value in TASK_RE.findall(tasks_text)]
         if not task_ids:

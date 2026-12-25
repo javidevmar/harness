@@ -30,7 +30,9 @@ which runner integrations to install.
   in_progress → done` (or `blocked`), effort lanes and optional epic grouping.
 - **An SDD package per feature** — `specs/<NNN>_<name>/{requirements,design,tasks,tests}.md`.
   Requirements are strict EARS; `design.md` starts with the enforced `## Slice`
-  contract; every `R<n>` maps to a test.
+  contract and includes the enforced `## Dependencies` analysis (new dependency
+  vs stdlib/existing code, add/replace/remove existing dependencies, consent);
+  every `R<n>` maps to a test.
 - **A bitácora** — `progress/current.md` while working, `progress/history.md`
   append-only after closing, `progress/active/<name>.md` for parallel work.
   Per-feature artifacts and locks are deleted at `done`.
@@ -525,9 +527,10 @@ v2.0 is a breaking upgrade of the runtime layer; project content is preserved.
    review now lives in the inherited `review-checklist` skill; `./init.sh
    --strict` covers the mechanical checks.
 7. **Open SDD features** — add `## Slice` with `Entry point`, `Layers`, `Demo`
-   and `Enabler` to each `design.md`; create `tests.md`; run
-   `harness test-lock create` for every `in_progress` feature. The validator
-   fails otherwise.
+   and `Enabler`, and `## Dependencies` with `New dependency`,
+   `Existing dependencies` and `Consent`, to each `design.md`; create
+   `tests.md`; run `harness test-lock create` for every `in_progress` feature.
+   The validator fails otherwise.
 8. **Epics** — existing `gh stack` work is untouched. Run
    `gh extension install github/gh-stack` once per machine and keep stacked PRs
    enabled on the repository.

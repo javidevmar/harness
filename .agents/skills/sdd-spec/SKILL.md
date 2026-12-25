@@ -1,6 +1,6 @@
 ---
 name: sdd-spec
-description: "Author or amend Spec Driven Development (SDD) packages with strict EARS requirements, vertical slice contracts, technical design decisions, and executable task checklists. Use whenever starting a pending standard or complex feature, writing per-feature spec folders under specs/, running the spec-author role, breaking a feature into walking-skeleton tasks, or proposing a spec amendment—even if the user only says 'write the spec', 'design this feature', or 'break down requirements'."
+description: "Author or amend Spec Driven Development (SDD) packages with strict EARS requirements, vertical slice contracts, dependency analysis (add, replace or remove new/existing dependencies), technical design decisions, and executable task checklists. Use whenever starting a pending standard or complex feature, writing per-feature spec folders under specs/, running the spec-author role, breaking a feature into walking-skeleton tasks, or proposing a spec amendment—even if the user only says 'write the spec', 'design this feature', or 'break down requirements'."
 ---
 
 # SDD spec authoring
@@ -67,10 +67,33 @@ Split single-layer work into slices in `feature_list.json` when possible; if
 truly indivisible (auth bootstrap, initial migration, refactor), record why in
 `Enabler: yes`.
 
-Follow `## Slice` with: files created or modified, new signatures, exceptions,
-at least one discarded alternative with justification, synchronized data-model
-sources of truth (if any) and `templates/`/`adapters/` counterparts when editing
-shared harness assets.
+### Dependency analysis (`## Dependencies`)
+
+Before implementation, analyze dependencies and record a `## Dependencies`
+section with three labeled fields (`validate.py` enforces the heading and
+labels):
+
+- **New dependency:** evaluate whether adding a new dependency is better than
+  the standard library, an existing dependency or a small direct
+  implementation. If adding one, name it and record the problem solved, why the
+  alternatives are insufficient, alternatives discarded, and maintenance and
+  security cost; otherwise write `none`.
+- **Existing dependencies:** consider whether adding, replacing or removing a
+  new or existing dependency would improve the project. Record the decision
+  (`keep`, or `add`/`replace`/`remove` with expected benefit, migration or
+  rollback cost, and whether it belongs to this feature or a follow-up).
+- **Consent:** `none`, `approved <package>` or `pending explicit user consent`.
+  No dependency is added, replaced or removed without explicit user consent; a
+  pending proposal waits at the spec approval gate and must not be installed or
+  implemented before approval.
+
+For `quick` / `sdd: false` features, record the same three points in
+`progress/current.md` (or `progress/active/<name>.md`) before implementation.
+
+Follow `## Slice` with the dependency analysis, then: files created or modified,
+new signatures, exceptions, at least one discarded alternative with
+justification, synchronized data-model sources of truth (if any) and
+`templates/`/`adapters/` counterparts when editing shared harness assets.
 
 ## tasks.md — walking-skeleton checklist
 

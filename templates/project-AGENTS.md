@@ -22,7 +22,7 @@ records `"harness_version": 2`, the configured `runners` and the project checks.
 | Piece | What it is |
 | --- | --- |
 | `feature_list.json` | Queue with state (`pending → spec_ready → in_progress → done/blocked`) and `effort`. |
-| `specs/<NNN>_<name>/` | SDD package: `requirements`, `design` (with `## Slice`), `tasks`, `tests`. |
+| `specs/<NNN>_<name>/` | SDD package: `requirements`, `design` (with `## Slice` and `## Dependencies`), `tasks`, `tests`. |
 | `progress/current.md`, `progress/active/<name>.md` | Live session state (serial or per parallel worktree), written while working. |
 | `progress/history.md` | Append-only bitácora of closed sessions. |
 | `init.sh` | Executable gate for structure, locks, slices and project checks (`--strict` fails on warnings). |
@@ -51,6 +51,11 @@ records `"harness_version": 2`, the configured `runners` and the project checks.
 - **Slice vertically by default.** One thin, demoable end-to-end increment, not
   layer completion; indivisible work records why in `design.md`. EARS, slices
   and tasks live in [sdd-spec](.agents/skills/sdd-spec/SKILL.md).
+- **Dependencies are analyzed before implementation.** Evaluate whether adding
+  a new dependency is better, and whether adding, replacing or removing a new
+  or existing dependency improves the project. Record it in `design.md`
+  `## Dependencies` (or `progress/current.md` for `quick` / `sdd: false`); no
+  dependency change without explicit user consent ([sdd-spec](.agents/skills/sdd-spec/SKILL.md)).
 - **Do not skip the human gates.** The leader stops at `spec_ready` and again
   before commits; `quick` keeps the pre-commit gate only.
 - **Git and GitHub mutations are deterministic.** Only the machine-installed

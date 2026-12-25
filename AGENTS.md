@@ -71,6 +71,11 @@ the same change.
   `agents.max_features_in_progress > 1`, isolated worktrees, different or no
   `initiative`, no shared UI primitives or BFF/domain contracts, and
   `progress/active/<name>.md`; same-epic work stays sequential.
+- **Dependencies are analyzed before implementation.** Evaluate whether adding
+  a new dependency is better, and whether adding, replacing or removing a new
+  or existing dependency improves the project. Record it in `design.md`
+  `## Dependencies` (or `progress/current.md` for `quick` / `sdd: false`); no
+  dependency change without explicit user consent ([sdd-spec](.agents/skills/sdd-spec/SKILL.md)).
 - **Optional epics are sequential.** Same `initiative`, ascending id; finish
   predecessor review/user gates before the next feature, not necessarily its PR
   merge. Branch, PR and stack sync run through `bin/harness git ... --approved`

@@ -31,13 +31,13 @@ setup, lint, test and build commands.
 | `.agents/{architecture,conventions,style,environment,status}.md` | Topic docs; harness maintenance facts or project facts. |
 | `adapters/opencode/` | Five lean OpenCode agents, two commands and `opencode.json`; installed only with the `opencode` runner. |
 | `feature_list.json` (target) | Work queue with state, `effort` and optional `initiative`. |
-| `specs/<NNN>_<name>/` (target) | Requirements, design (with `## Slice`), tasks and the `tests.md` table. |
+| `specs/<NNN>_<name>/` (target) | Requirements, design (with `## Slice` and `## Dependencies`), tasks and the `tests.md` table. |
 | `progress/` (target) | Live bitácora, append-only history, per-feature test contract/impl/review artifacts and `active/<name>.md`; transient files are deleted at `done`. |
 | `harness.config.json` | Project adapter: `harness_version: 2`, `runners`, paths, setup, checks, gates, protected paths, role tiers. |
 | `init.sh` | Thin executable gate; delegates to `bin/validate.py --run-checks`. |
 | `bin/harness` | Installer/linker/sync/doctor plus `test-lock` and deterministic `git` operations. |
 | `bin/harness_lib/` | Stdlib-only modules: constants, files, install, test-lock, git ops, CLI. |
-| `bin/validate.py` | Structural validation, lock verification, `## Slice`, `tests.md` coverage, optional protected-path check, check runner. |
+| `bin/validate.py` | Structural validation, lock verification, `## Slice`, `## Dependencies`, `tests.md` coverage, optional protected-path check, check runner. |
 | `bin/selftest.py` | Behavioral end-to-end check: install, sync, test-lock, git CLI, invariants, runners, effort lanes. |
 | `docs/` (`docs/scripts/`) | Source-only CLI end-to-end guide and per-script reference; always excluded from target installations. |
 | `*-project.md` (target) | Project-owned additions to inherited docs (`.agents/specs-project.md`, `.agents/checkpoints-project.md`); created once, never overwritten. |
@@ -152,7 +152,8 @@ specs/<NNN>_<name>/ ──approved──▶ generator RED + test-lock
   scripts or docs.
 - **The constitution is executable where possible.** Structural rules are
   enforced by `bin/validate.py`: required files, config/runners, queue state,
-  `## Slice`, `tests.md` coverage, test-lock hashes and protected paths. Judgement
+  `## Slice`, `## Dependencies`, `tests.md` coverage, test-lock hashes and
+  protected paths. Judgement
   rules are enforced by the reviewer through
   [review-checklist](skills/review-checklist/SKILL.md) and the project's
   `.agents/checkpoints-project.md`.

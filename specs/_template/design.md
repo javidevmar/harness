@@ -10,6 +10,19 @@ Feature `id {{FEATURE_ID}}`. Scope: TODO.
 - **Enabler:** TODO — `no`, or `yes` plus why this work cannot be sliced (and
   the next feature that consumes it, if any).
 
+## Dependencies
+
+Analyze dependencies before implementation; adding, replacing or removing one
+requires explicit user consent.
+
+- **New dependency:** none | add `<package>` — problem solved, why the standard
+  library, existing dependencies or small direct code are not enough,
+  maintenance/security cost and alternatives discarded.
+- **Existing dependencies:** keep | add/replace/remove `<package>` — expected
+  improvement for the project, migration/rollback cost, and whether it belongs
+  to this feature or a follow-up.
+- **Consent:** none | approved `<package>` | pending explicit user consent.
+
 ## Files
 
 | Action | File | What changes |

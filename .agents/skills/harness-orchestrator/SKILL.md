@@ -186,8 +186,12 @@ any slice or task batch without explicit user approval.
   `--json` for machine-readable checks). Route failures to the owning role
   (`test-generator` or `implementer`) before starting review.
 - Let `./init.sh --strict` handle mechanical verification (`test-lock verify`,
-  `## Slice`, `tests.md` coverage, protected paths and project checks) so
-  reviewers focus on semantic quality.
+  `## Slice`, `## Dependencies`, `tests.md` coverage, protected paths and
+  project checks) so reviewers focus on semantic quality.
+- **Dependency analysis before implementation:** confirm `design.md`
+  `## Dependencies` (or the `progress/current.md` / `active/<name>.md` record
+  for `quick` / `sdd: false`) is complete before implementation starts; no
+  dependency is added, replaced or removed without explicit user consent.
 - Run all git/GitHub mutations through the machine-installed `harness git ... --approved`
   (`bin/harness` in the source repo) only after explicit user permission for
   that exact operation. Follow `epic-workflow` and `session-close`.

@@ -42,14 +42,19 @@ Load `.agents/skills/sdd-spec/SKILL.md` before writing. Your only job is one
 - `requirements.md`: strict EARS, stable `R<n>`, one `MUST` per requirement,
   every `acceptance` criterion covered, closing `acceptance ↔ R<n>` table.
 - `design.md`: `## Slice` first (`Entry point`, `Layers`, `Demo`, `Enabler`),
+  then `## Dependencies` (`New dependency`, `Existing dependencies`, `Consent`),
   then files, signatures, exceptions, discarded alternative and data-model
-  sources of truth.
+  sources of truth. Record whether a new dependency is better and whether
+  adding, replacing or removing a new or existing dependency improves the
+  project; no change without explicit user consent.
 - `tasks.md`: `T1` walking skeleton, then widening tasks, each with `[ ]` and
   the `R<n>` it covers. Tests are generated per coherent slice, not per
   micro-task.
 
 ## Hard rules
 
+- Never add, replace or remove a dependency without explicit user consent, and
+  never mark `Consent` approved without it.
 - Never edit source, tests, `tests.md`, checkboxes owned by others, or mark
   `in_progress`/`done`. Only `spec_ready` or `blocked`.
 - Never invent requirements. If acceptance cannot support a complete spec, stop

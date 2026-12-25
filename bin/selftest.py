@@ -64,7 +64,11 @@ SLICE = (
     "- **Entry point:** CLI `demo`.\n"
     "- **Layers:** CLI, service, filesystem.\n"
     "- **Demo:** `python3 demo.py`.\n"
-    "- **Enabler:** no.\n"
+    "- **Enabler:** no.\n\n"
+    "## Dependencies\n\n"
+    "- **New dependency:** none — standard library suffices.\n"
+    "- **Existing dependencies:** keep.\n"
+    "- **Consent:** none.\n"
 )
 
 
@@ -1051,6 +1055,33 @@ def check_sdd_invariants(base: Path) -> None:
         encoding="utf-8",
     )
     expect(must_fail(validate(target)), "Slice is missing: enabler")
+
+    (spec / "design.md").write_text(
+        "# Design\n\n"
+        "## Slice\n\n"
+        "- **Entry point:** CLI.\n"
+        "- **Layers:** CLI, service.\n"
+        "- **Demo:** `demo`.\n"
+        "- **Enabler:** no.\n",
+        encoding="utf-8",
+    )
+    expect(must_fail(validate(target)), "no '## Dependencies' section")
+
+    (spec / "design.md").write_text(
+        "# Design\n\n"
+        "## Slice\n\n"
+        "- **Entry point:** CLI.\n"
+        "- **Layers:** CLI, service.\n"
+        "- **Demo:** `demo`.\n"
+        "- **Enabler:** no.\n\n"
+        "## Dependencies\n\n"
+        "- **New dependency:** none.\n",
+        encoding="utf-8",
+    )
+    expect(
+        must_fail(validate(target)),
+        "Dependencies is missing: existing dependencies, consent",
+    )
 
     (spec / "design.md").write_text(SLICE, encoding="utf-8")
     must_run(validate(target))
